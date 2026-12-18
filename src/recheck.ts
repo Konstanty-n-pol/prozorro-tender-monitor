@@ -39,7 +39,10 @@ for (const row of rows) {
     })),
   };
 
-  const { words, matched } = matchTender(tender);
+  const result = matchTender(tender);
+  const { words } = result;
+  // a watched buyer's tender stays whatever the keywords say
+  const matched = result.matched || Boolean(row.watchedBuyer);
 
   const before = [...row.matchedWords].sort().join(", ");
   const after = [...words].sort().join(", ");

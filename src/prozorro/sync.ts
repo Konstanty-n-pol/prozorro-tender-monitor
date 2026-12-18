@@ -18,6 +18,9 @@ const NO_TENDER_STATUSES = new Set(["active", "complete"]);
 
 export const isNoTender = (type: string) => NO_TENDER_TYPES.has(type);
 
+export const buyerOf = (item: FeedItem) =>
+  item.procuringEntity?.identifier?.id ?? null;
+
 export interface SyncResult {
   items: FeedItem[];
   nextOffset: string;
@@ -30,6 +33,8 @@ export interface SyncResult {
  */
 export async function fetchActiveSince(
   startOffset: string,
+  // tenders of these buyers are kept in any status, to follow awards and changes
+  watched: Set<string> = new Set(),
 ): Promise<SyncResult> {
   // a tender shows up once per change, so keep only the latest entry per id
   const latest = new Map<string, FeedItem>();
@@ -52,10 +57,12 @@ export async function fetchActiveSince(
     await sleep(PAUSE_MS);
   }
 
-  const items = [...latest.values()].filter((item) =>
-    isNoTender(item.procurementMethodType)
+  const items = [...latest.values()].filter((item) => {
+    const buyer = buyerOf(item);
+    if (buyer && watched.has(buyer)) return true;
+    return isNoTender(item.procurementMethodType)
       ? NO_TENDER_STATUSES.has(item.status)
-      : OPEN_STATUSES.has(item.status),
-  );
+      : OPEN_STATUSES.has(item.status);
+  });
   return { items, nextOffset: offset, pages };
 }

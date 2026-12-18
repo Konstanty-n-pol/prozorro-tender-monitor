@@ -27,6 +27,13 @@ export interface KeywordBlock {
   categories?: Category[];
 }
 
+// a contracting authority followed in full, whatever it buys (e.g. DPA, EDRPOU 44725823)
+export interface WatchedBuyer {
+  edrpou: string;
+  // digest section title, e.g. "DPA (MON)"
+  name: string;
+}
+
 export interface SearchConfig {
   // true: a tender needs a keyword AND a CPV code, false: either one is enough
   requireCpv: boolean;
@@ -35,6 +42,8 @@ export interface SearchConfig {
   // keywords too generic to trust alone; a tender found only by them is marked as weak
   weak?: string[];
   blocks: KeywordBlock[];
+  // every tender of these buyers is kept and followed for changes, keywords or not
+  buyers?: WatchedBuyer[];
 }
 
 function readRaw(): string {

@@ -7,6 +7,7 @@ import {
   type ReportAward,
   type ReportItem,
   type ReportTender,
+  type WatchedSection,
 } from "./report/format";
 import { sendMessage, telegramConfigured } from "./telegram/send";
 import { emailConfigured, sendEmail, telegramHtmlToEmail } from "./email/send";
@@ -57,15 +58,23 @@ if (
 
 if (!dryRun) {
   // bidding is over, such tenders are of no use in the digest
+  // watched buyers are left alone: their awards and changes still matter after the deadline
   await TenderRow.update(
     { notifiedAt: now },
-    { where: { notifiedAt: null, tenderPeriodEnd: { [Op.lt]: now } } },
+    {
+      where: {
+        notifiedAt: null,
+        watchedBuyer: null,
+        tenderPeriodEnd: { [Op.lt]: now },
+      },
+    },
   );
 }
 
-const rows = await TenderRow.findAll({
+const keywordRows = await TenderRow.findAll({
   where: {
     notifiedAt: null,
+    watchedBuyer: null,
     [Op.or]: [
       { tenderPeriodEnd: null },
       { tenderPeriodEnd: { [Op.gte]: now } },
@@ -73,6 +82,19 @@ const rows = await TenderRow.findAll({
   },
   order: [["firstSeenAt", "ASC"]],
 });
+
+// watched buyers (DPA): new ones, and reported ones with an important change since
+const watchedRows = await TenderRow.findAll({
+  where: {
+    watchedBuyer: { [Op.ne]: null },
+    [Op.or]: [
+      { notifiedAt: null },
+      { changedAt: { [Op.gt]: sequelize.col("notified_at") } },
+    ],
+  },
+  order: [["firstSeenAt", "ASC"]],
+});
+const rows = [...keywordRows, ...watchedRows];
 
 const ids = rows.map((row) => row.id);
 
@@ -162,10 +184,32 @@ const tenders: ReportTender[] = rows.map((row) => {
     awards: awardsByTender.get(row.id) ?? [],
     block: match.blocks[0],
     categories: match.categories,
+    status: row.status,
+    supplierHidden: row.supplierHidden,
+    // the note only counts when the tender was already reported once
+    changeNote: row.notifiedAt ? row.changeNote : null,
+    blocks: match.blocks,
   };
 });
 
-const messages = buildMessages(tenders, config.blocks);
+const watchedIds = new Set(watchedRows.map((row) => row.id));
+const keywordTenders = tenders.filter((tender) => !watchedIds.has(tender.id));
+const buyerOfRow = new Map(watchedRows.map((row) => [row.id, row.watchedBuyer]));
+const watchedSections: WatchedSection[] = (config.buyers ?? []).map((buyer) => ({
+  name: buyer.name,
+  tenders: tenders.filter((tender) => buyerOfRow.get(tender.id) === buyer.edrpou),
+}));
+// a buyer removed from the config: its rows still go out once, under its EDRPOU
+for (const edrpou of new Set(buyerOfRow.values())) {
+  if (edrpou && !(config.buyers ?? []).some((buyer) => buyer.edrpou === edrpou)) {
+    watchedSections.push({
+      name: `ЄДРПОУ ${edrpou}`,
+      tenders: tenders.filter((tender) => buyerOfRow.get(tender.id) === edrpou),
+    });
+  }
+}
+
+const messages = buildMessages(keywordTenders, config.blocks, watchedSections);
 const subjectDate = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Kyiv" });
 
 if (messages.length === 0) {
@@ -183,7 +227,8 @@ if (messages.length === 0) {
   // e-mail first, as one digest; if it fails nothing is marked and the next run retries
   if (useEmail) {
     await sendEmail(
-      `Prozorro ${subjectDate}: ${tenders.length} nowych przetargów`,
+      `Prozorro ${subjectDate}: ${keywordTenders.length} nowych przetargów` +
+        (watchedRows.length > 0 ? `, ${watchedRows.length} DPA / kupujący` : ""),
       messages.map((message) => telegramHtmlToEmail(message.text)).join("<hr>"),
     );
     console.log(`e-mail sent: ${tenders.length} tender(s)`);

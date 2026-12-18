@@ -1,8 +1,22 @@
 {
   "requireCpv": false,
-  "cpv": ["34350000-5"],
+  "cpv": [
+    "34350000-5"
+  ],
   "exclude": [],
   "blocks": [
-    { "name": "Example", "keywords": ["шин*", "автошин*"] }
+    {
+      "name": "Example",
+      "keywords": [
+        "шин*",
+        "автошин*"
+      ]
+    }
+  ],
+  "buyers": [
+    {
+      "edrpou": "44725823",
+      "name": "DPA (MON)"
+    }
   ]
 }

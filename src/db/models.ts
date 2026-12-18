@@ -96,6 +96,13 @@ export class TenderRow extends Model<
   declare budgetVatIncluded: boolean | null;
   // end of the question period, only competitive tenders have it
   declare enquiryEnd: Date | null;
+  // EDRPOU from config.buyers when the tender is kept because of its buyer (DPA)
+  declare watchedBuyer: CreationOptional<string | null>;
+  // true: a winner exists but no supplier name is published, null: no winner yet
+  declare supplierHidden: CreationOptional<boolean | null>;
+  // last meaningful change of a watched tender, and what changed
+  declare changedAt: CreationOptional<Date | null>;
+  declare changeNote: CreationOptional<string | null>;
 }
 
 TenderRow.init(
@@ -129,6 +136,10 @@ TenderRow.init(
     },
     budgetVatIncluded: { type: DataTypes.BOOLEAN, allowNull: true },
     enquiryEnd: { type: DataTypes.DATE, allowNull: true },
+    watchedBuyer: { type: DataTypes.STRING, allowNull: true },
+    supplierHidden: { type: DataTypes.BOOLEAN, allowNull: true },
+    changedAt: { type: DataTypes.DATE, allowNull: true },
+    changeNote: { type: DataTypes.TEXT, allowNull: true },
   },
   { sequelize, tableName: "tenders", timestamps: false },
 );
@@ -265,7 +276,20 @@ AppSetting.init(
   { sequelize, tableName: "app_settings", timestamps: false },
 );
 
-/** Creates the tables if they don't exist yet. */
+// sync() only creates missing tables, it never adds columns to an existing one,
+// so new columns are added here; every statement is safe to run again and keeps the data
+const MIGRATIONS = [
+  // 2026-12: watched buyers (DPA)
+  `ALTER TABLE tenders ADD COLUMN IF NOT EXISTS watched_buyer VARCHAR(255)`,
+  `ALTER TABLE tenders ADD COLUMN IF NOT EXISTS supplier_hidden BOOLEAN`,
+  `ALTER TABLE tenders ADD COLUMN IF NOT EXISTS changed_at TIMESTAMP WITH TIME ZONE`,
+  `ALTER TABLE tenders ADD COLUMN IF NOT EXISTS change_note TEXT`,
+  `CREATE INDEX IF NOT EXISTS tenders_watched_buyer_idx ON tenders (watched_buyer)`,
+  `CREATE INDEX IF NOT EXISTS tenders_procuring_entity_edrpou_idx ON tenders (procuring_entity_edrpou)`,
+];
+
+/** Creates the tables if they don't exist yet and adds columns introduced later. */
 export async function initDb(): Promise<void> {
   await sequelize.sync();
+  for (const statement of MIGRATIONS) await sequelize.query(statement);
 }

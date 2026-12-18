@@ -5,6 +5,8 @@ export interface FeedItem {
   dateModified: string;
   status: string;
   procurementMethodType: string;
+  // asked for in opt_fields, so watched buyers are spotted without extra requests
+  procuringEntity?: { identifier?: { id?: string } };
 }
 
 export interface FeedPage {
@@ -23,6 +25,11 @@ export interface TenderAward {
   status: string;
   date?: string;
   value?: { amount?: number; currency?: string };
+  suppliers?: { name?: string; identifier?: { id?: string } }[];
+}
+
+export interface TenderContract {
+  status: string;
   suppliers?: { name?: string; identifier?: { id?: string } }[];
 }
 
@@ -49,6 +56,7 @@ export interface Tender {
   dateModified: string;
   items?: TenderItem[];
   awards?: TenderAward[];
+  contracts?: TenderContract[];
 }
 
 const BASE_URL = "https://public-api.prozorro.gov.ua/api/2.5/tenders";
@@ -65,7 +73,8 @@ export async function fetchFeedPage(
     limit: String(limit),
     offset,
     // the list only has id and dateModified unless we ask for more
-    opt_fields: "status,procurementMethodType",
+    // procuringEntity carries the buyer's EDRPOU, used for watched buyers
+    opt_fields: "status,procurementMethodType,procuringEntity",
   });
 
   const response = await fetch(`${BASE_URL}?${params}`);

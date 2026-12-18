@@ -50,6 +50,34 @@ Składnia bloku:
 | `weak` | słowa „słabe”: przetarg przychodzi z ⚪ na końcu sekcji |
 | `categories` | etykiety na karcie (słowa lub CPV), np. Diesel / Awaryjne / Serwis |
 
+## Obserwowani zamawiający (DPA i inni)
+
+Pole `buyers` na najwyższym poziomie `keywords.local.json` (obok `blocks`). Każdy przetarg tych zamawiających trafia do raportu niezależnie od słów kluczowych i w każdym statusie:
+
+```json
+"buyers": [
+  { "edrpou": "44725823", "name": "DPA (MON)" }
+]
+```
+
+- `edrpou`: kod ЄДРПОУ zamawiającego (44725823 = ДП МОУ «Агенція оборонних закупівель»).
+- `name`: tytuł sekcji w raporcie.
+
+Kolejnego zamawiającego dopisujesz jako nowy wiersz w tej liście, a potem wklejasz plik ponownie do sekretu `KEYWORDS_JSON`.
+
+Jak to działa:
+- Zbieranie rozpoznaje zamawiającego już w feedzie (pole `procuringEntity`), w tym samym przebiegu co słowa kluczowe. Nie ma drugiego skanu.
+- Przetarg obserwowanego zamawiającego jest pobierany ponownie, gdy zmieni się w feedzie. Do raportu trafia tylko ważna zmiana: status, budżet, termin składania ofert, zwycięzca albo ukryty dostawca.
+- W raporcie sekcja „🛡 DPA (MON)” jest na samej górze. Karty mają oznaczenia 🆕 Новий / 🔄 Змінено, a ⭐ pokazuje zgodność z Twoimi blokami (Starlink, Generatory, Drony…).
+- „🔒 приховано” oznacza, że zwycięzca jest wybrany, ale jego nazwa nie jest opublikowana.
+- Przetargi obserwowanych zamawiających nie są ukrywane po terminie składania ofert, bo zwycięzca i zmiany pojawiają się później.
+
+## Baza danych: migracje
+
+Kod sam aktualizuje bazę przy każdym uruchomieniu (`initDb` w `src/db/models.ts`): tworzy brakujące tabele i dodaje nowe kolumny poleceniami `ADD COLUMN IF NOT EXISTS`. Istniejące dane zostają, a ponowne uruchomienie niczego nie psuje. Nic nie musisz robić ręcznie.
+
+Kolumny dodane dla DPA w tabeli `tenders`: `watched_buyer` (EDRPOU obserwowanego zamawiającego, z indeksem), `supplier_hidden`, `changed_at`, `change_note`. Dodany jest też indeks na `procuring_entity_edrpou`.
+
 ## Alert awaryjny
 
 Jeśli przyjdzie „⚠️ Збір тендерів не відпрацьовував…”:
@@ -61,4 +89,6 @@ Jeśli przyjdzie „⚠️ Збір тендерів не відпрацьову
 
 - GitHub wyłącza harmonogramy po 60 dniach bez aktywności w repo: raz na 2 miesiące zrób dowolny commit.
 - Monitor bierze przetargi otwarte (active.tendering/enquiries) oraz zakupy bez przetargu (z nazwą zwycięzcy).
+- Feed jest pobierany razem z danymi zamawiającego, więc każda strona jest większa (ok. 2 MB na 1000 rekordów). Przy kilku tysiącach zmian na przebieg to wciąż kilka minut.
+- Obserwowani zamawiający są śledzeni od momentu włączenia. Starszych przetargów DPA monitor sam nie dociągnie.
 - Tylko Prozorro. SmartTender to platforma w systemie Prozorro, więc jego przetargi są już w feedzie. TED/UNGM wymagają osobnego źródła.

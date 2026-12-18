@@ -38,6 +38,19 @@ export interface ReportTender {
   categories?: string[];
   items: ReportItem[];
   awards: ReportAward[];
+  // watched buyers only
+  status?: string;
+  supplierHidden?: boolean | null;
+  // set when the tender was reported before and something important changed since
+  changeNote?: string | null;
+  // all keyword blocks the tender matches (a watched tender may match none)
+  blocks?: string[];
+}
+
+// one section per watched buyer (config.buyers), shown before the keyword blocks
+export interface WatchedSection {
+  name: string;
+  tenders: ReportTender[];
 }
 
 export interface ReportMessage {
@@ -184,6 +197,48 @@ function formatNoTender(tender: ReportTender): string {
   ].join("\n");
 }
 
+const STATUS_UA: Record<string, string> = {
+  "active.enquiries": "період уточнень",
+  "active.tendering": "прийом пропозицій",
+  "active.pre-qualification": "прекваліфікація",
+  "active.auction": "аукціон",
+  "active.qualification": "кваліфікація",
+  "active.awarded": "визначено переможця",
+  active: "активна",
+  complete: "завершена",
+  cancelled: "скасована",
+  unsuccessful: "не відбулась",
+};
+
+function formatWinner(tender: ReportTender): string {
+  if (tender.supplierHidden === true) return "🔒 приховано (переможця визначено, назви немає)";
+  const main = tender.awards.find((award) => award.status === "active");
+  if (!main) return "ще не визначено";
+  return formatSupplier({ ...tender, awards: [main] });
+}
+
+// a watched buyer's card: status and winner matter as much as the deadline
+function formatWatched(tender: ReportTender): string {
+  const label = tender.changeNote ? "🔄 Змінено" : "🆕 Новий";
+  const status = tender.status
+    ? `${STATUS_UA[tender.status] ?? tender.status} (${tender.status})`
+    : "невідомо";
+  const blocks = tender.blocks ?? [];
+  return [
+    `${label}: <b>${escapeHtml(cut(tender.title.trim(), 200))}</b>`,
+    ...(blocks.length > 0
+      ? [`⭐ Збіг з блоками: ${escapeHtml(blocks.join(", "))}`]
+      : []),
+    ...(tender.changeNote ? [`Зміни: ${escapeHtml(cut(tender.changeNote, 300))}`] : []),
+    `Статус: ${escapeHtml(status)}`,
+    `Бюджет: ${formatMoney(tender.budgetAmount, tender.currency)}`,
+    `Подача до: ${formatDate(tender.tenderPeriodEnd, "не вказано")}`,
+    `Вид: ${escapeHtml(tender.procurementMethodType)}`,
+    `Постачальник: ${formatWinner(tender)}`,
+    ...cardTail(tender),
+  ].join("\n");
+}
+
 interface Section {
   name: string;
   icon: string;
@@ -195,6 +250,7 @@ interface Section {
 export function buildMessages(
   tenders: ReportTender[],
   blocks: KeywordBlock[],
+  watched: WatchedSection[] = [],
 ): ReportMessage[] {
   const blockOf = new Map<string, string>();
   for (const block of blocks) {
@@ -222,14 +278,30 @@ export function buildMessages(
     groups.set(name, [...(groups.get(name) ?? []), tender]);
   }
 
-  const sections: Section[] = [...blocks.map((block) => block.name), "Інше"]
+  // watched buyers first: big contracts, matches to our blocks inside are marked with ⭐
+  const watchedSections: Section[] = watched
+    .filter((section) => section.tenders.length > 0)
+    .map((section) => ({
+      name: section.name,
+      icon: "🛡",
+      tenders: [
+        ...section.tenders.filter((t) => (t.blocks ?? []).length > 0),
+        ...section.tenders.filter((t) => (t.blocks ?? []).length === 0),
+      ],
+      render: formatWatched,
+    }));
+
+  const sections: Section[] = [
+    ...watchedSections,
+    ...[...blocks.map((block) => block.name), "Інше"]
     .filter((name) => groups.has(name))
     .map((name) => ({
       name,
       icon: "🔹",
       tenders: groups.get(name) ?? [],
       render: formatTender,
-    }));
+    })),
+  ];
 
   // one flat list at the end: there are few of them and the words are on each card
   if (noTender.length > 0) {
@@ -241,10 +313,16 @@ export function buildMessages(
     });
   }
 
-  const summary =
+  const watchedLines = watchedSections.map((section) => {
+    const changed = section.tenders.filter((t) => t.changeNote).length;
+    return `${section.name}: ${section.tenders.length - changed} нових, ${changed} змінених`;
+  });
+  const summary = [
     noTender.length > 0
       ? `Нові тендери: ${tenders.length} (без торгів: ${noTender.length})`
-      : `Нові тендери: ${tenders.length}`;
+      : `Нові тендери: ${tenders.length}`,
+    ...watchedLines,
+  ].join("\n");
 
   const messages: ReportMessage[] = [];
   let parts: string[] = [`<b>${summary}</b>`];
