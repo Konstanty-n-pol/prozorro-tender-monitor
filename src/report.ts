@@ -10,7 +10,10 @@ import {
   type WatchedSection,
 } from "./report/format";
 import { sendMessage, telegramConfigured } from "./telegram/send";
-import { emailConfigured, sendEmail, telegramHtmlToEmail } from "./email/send";
+import { emailConfigured, sendEmail } from "./email/send";
+import { digestWorkbook, type DigestSheet } from "./report/xlsx";
+import { isNoTender } from "./prozorro/sync";
+import { writeFileSync } from "node:fs";
 import { sleep } from "./utils/sleep";
 import { getState, setState } from "./db/store";
 import { getSettings } from "./db/settings";
@@ -212,6 +215,41 @@ for (const edrpou of new Set(buyerOfRow.values())) {
 const messages = buildMessages(keywordTenders, config.blocks, watchedSections);
 const subjectDate = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Kyiv" });
 
+// the e-mail carries the digest as an Excel file, one row per position
+const sheets: DigestSheet[] = [
+  ...watchedSections.map((section) => ({ name: section.name, tenders: section.tenders, watched: true })),
+  {
+    name: "Przetargi",
+    tenders: keywordTenders.filter((t) => !isNoTender(t.procurementMethodType)),
+  },
+  {
+    name: "Bez przetargu",
+    tenders: keywordTenders.filter((t) => isNoTender(t.procurementMethodType)),
+  },
+];
+const xlsxName = `prozorro_${now.toLocaleDateString("en-CA", { timeZone: "Europe/Kyiv" })}.xlsx`;
+const positions = (list: ReportTender[]) =>
+  list.reduce((sum, t) => sum + Math.max(1, t.items.length), 0);
+
+function emailBody(): string {
+  const perBlock = [...config.blocks.map((b) => b.name), "Інше"]
+    .map((name) => [name, keywordTenders.filter((t) => (t.block ?? "Інше") === name).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => `${name}: ${count}`);
+  const perBuyer = watchedSections
+    .filter((section) => section.tenders.length > 0)
+    .map((section) => {
+      const changed = section.tenders.filter((t) => t.changeNote).length;
+      return `${section.name}: ${section.tenders.length - changed} nowych, ${changed} zmienionych`;
+    });
+  return [
+    `<b>Prozorro ${subjectDate}</b>`,
+    `Nowe przetargi: ${keywordTenders.length}, pozycji w pliku: ${positions(keywordTenders) + positions(watchedSections.flatMap((s) => s.tenders))}.`,
+    [...perBuyer, ...perBlock].join("\n"),
+    `Pełna lista w załączniku ${xlsxName}: każda pozycja w osobnym wierszu, pozycje z trafieniem słowa kluczowego zaznaczone na żółto, numer przetargu to link do Prozorro.`,
+  ].join("\n\n");
+}
+
 if (messages.length === 0) {
   console.log("no new tenders");
   // a short "nothing today" also tells that the whole chain is alive
@@ -222,16 +260,23 @@ if (messages.length === 0) {
   }
 } else if (dryRun) {
   for (const message of messages) console.log(`${message.text}\n${"=".repeat(30)}`);
+  // --xlsx file.xlsx: also write the Excel the e-mail would carry
+  const xlsxIndex = process.argv.indexOf("--xlsx");
+  if (xlsxIndex >= 0) {
+    writeFileSync(process.argv[xlsxIndex + 1] ?? xlsxName, await digestWorkbook(sheets));
+    console.log(emailBody());
+  }
   console.log(`dry run: ${messages.length} message(s), ${tenders.length} tender(s)`);
 } else {
-  // e-mail first, as one digest; if it fails nothing is marked and the next run retries
+  // e-mail first, as one Excel digest; if it fails nothing is marked and the next run retries
   if (useEmail) {
     await sendEmail(
       `Prozorro ${subjectDate}: ${keywordTenders.length} nowych przetargów` +
         (watchedRows.length > 0 ? `, ${watchedRows.length} DPA / kupujący` : ""),
-      messages.map((message) => telegramHtmlToEmail(message.text)).join("<hr>"),
+      emailBody(),
+      { attachments: [{ filename: xlsxName, content: await digestWorkbook(sheets) }] },
     );
-    console.log(`e-mail sent: ${tenders.length} tender(s)`);
+    console.log(`e-mail sent: ${tenders.length} tender(s), Excel attached`);
   }
   for (const message of messages) {
     if (useTelegram) {
