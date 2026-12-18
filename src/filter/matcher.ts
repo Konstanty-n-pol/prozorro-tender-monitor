@@ -32,9 +32,11 @@ export function normalize(text: string): string {
 // a word is letters and digits, an apostrophe inside stays, a hyphen splits
 const WORD = "[\\p{L}\\p{N}]+(?:'[\\p{L}\\p{N}]+)*";
 const TEXT_WORD = new RegExp(WORD, "gu");
-const PATTERN_WORD = new RegExp(`${WORD}\\*?`, "gu");
+// "stem*" allows a short case ending, "stem**" any continuation (серво** -> сервопривод)
+const PATTERN_WORD = new RegExp(`${WORD}\\*{0,2}`, "gu");
 
 const MAX_ENDING = 4; // longest case ending allowed after a stem
+const MAX_LONG_ENDING = Infinity; // "stem**": plain prefix, like a substring search
 const MAX_GAP = 2; // words that may sit between the words of a keyword phrase
 // stop phrases are checked inside one position only, so they can look wider:
 // "труба поліпропіленова композитна армована скловолокном" must still be caught
@@ -43,14 +45,17 @@ const MAX_STOP_GAP = 6;
 interface WordPattern {
   stem: string;
   prefix: boolean;
+  long?: boolean;
 }
 
 function parsePhrase(phrase: string): WordPattern[] {
   const words = normalize(phrase).match(PATTERN_WORD) ?? [];
   return words.map((word) =>
-    word.endsWith("*")
-      ? { stem: word.slice(0, -1), prefix: true }
-      : { stem: word, prefix: false },
+    word.endsWith("**")
+      ? { stem: word.slice(0, -2), prefix: true, long: true }
+      : word.endsWith("*")
+        ? { stem: word.slice(0, -1), prefix: true }
+        : { stem: word, prefix: false },
   );
 }
 
@@ -58,7 +63,8 @@ function wordMatches(pattern: WordPattern, token: string): boolean {
   if (!pattern.prefix) return token === pattern.stem;
   return (
     token.startsWith(pattern.stem) &&
-    token.length - pattern.stem.length <= MAX_ENDING
+    token.length - pattern.stem.length <=
+      (pattern.long ? MAX_LONG_ENDING : MAX_ENDING)
   );
 }
 
@@ -147,6 +153,15 @@ export function createDetailedMatcher(
         word: phrase.source,
         units: found.get(phrase.source) ?? [],
       }));
+  };
+}
+
+/** True when one of the stop phrases is found in this one text (same rules as exclusions). */
+export function createStopCheck(exclude: string[]): (text: string) => boolean {
+  const stop = compile(exclude);
+  return (text) => {
+    const tokens = normalize(text).match(TEXT_WORD) ?? [];
+    return stop.some((phrase) => phraseFound(phrase.words, tokens, MAX_STOP_GAP));
   };
 }
 

@@ -33,6 +33,9 @@ export interface ReportTender {
   matchedItems: number[];
   // true when every matched keyword is on the weak list
   weak: boolean;
+  // digest section (first matched block) and category labels, recomputed at report time
+  block?: string;
+  categories?: string[];
   items: ReportItem[];
   awards: ReportAward[];
 }
@@ -105,6 +108,11 @@ function formatWords(tender: ReportTender): string[] {
   return [`Слова: ${escapeHtml(words.join(", "))}${mark}`];
 }
 
+function formatCategories(tender: ReportTender): string[] {
+  const list = tender.categories ?? [];
+  return list.length > 0 ? [`Категорія: ${escapeHtml(list.join(", "))}`] : [];
+}
+
 function formatCpv(items: ReportItem[]): string[] {
   const codes = [...new Set(items.map((item) => item.cpvCode))];
   if (codes.length === 0) return [];
@@ -123,6 +131,7 @@ function cardHead(tender: ReportTender): string[] {
 function cardTail(tender: ReportTender): string[] {
   const extra = tender.items.length - MAX_ITEMS;
   return [
+    ...formatCategories(tender),
     ...formatCpv(tender.items),
     ...formatWords(tender),
     ...pickItems(tender).map(({ item, hit }) => formatItem(item, hit)),
@@ -208,7 +217,8 @@ export function buildMessages(
   // a tender goes under the block of its first matched keyword
   const groups = new Map<string, ReportTender[]>();
   for (const tender of competitive) {
-    const name = blockOf.get(tender.matchedWords[0] ?? "") ?? "Інше";
+    const name =
+      tender.block ?? blockOf.get(tender.matchedWords[0] ?? "") ?? "Інше";
     groups.set(name, [...(groups.get(name) ?? []), tender]);
   }
 

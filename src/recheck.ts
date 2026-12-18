@@ -1,13 +1,12 @@
 import { config } from "./config";
 import { initDb, ItemRow, sequelize, TenderRow } from "./db/models";
-import { findCpvMatches } from "./filter/cpv";
-import { createMatcher } from "./filter/matcher";
+import { createBlockMatcher } from "./filter/blocks";
 
 // re-runs the current search config over the stored tenders
 // without --apply nothing is written, only the difference is printed
 const showAll = process.argv.includes("--all");
 const apply = process.argv.includes("--apply");
-const findWords = createMatcher(config.blocks, config.exclude);
+const matchTender = createBlockMatcher(config);
 
 // "UA-2026-10-22-012829-a" -> "012829", the short number used in conversations
 const shortNumber = (tenderNumber: string) =>
@@ -32,6 +31,7 @@ const changes: { id: string; words: string[] }[] = [];
 
 for (const row of rows) {
   const tender = {
+    amount: row.budgetAmount === null ? null : Number(row.budgetAmount),
     title: row.title,
     items: (itemsByTender.get(row.id) ?? []).map((item) => ({
       description: item.description,
@@ -39,11 +39,7 @@ for (const row of rows) {
     })),
   };
 
-  const words = findWords(tender);
-  const cpv = findCpvMatches(tender, config.cpv);
-  const matched = config.requireCpv
-    ? words.length > 0 && cpv.length > 0
-    : words.length > 0 || cpv.length > 0;
+  const { words, matched } = matchTender(tender);
 
   const before = [...row.matchedWords].sort().join(", ");
   const after = [...words].sort().join(", ");

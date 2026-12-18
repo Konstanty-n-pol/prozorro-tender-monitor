@@ -1,14 +1,15 @@
 import { Op } from "sequelize";
 import { config } from "./config";
 import { AwardRow, initDb, ItemRow, sequelize, TenderRow } from "./db/models";
-import { createDetailedMatcher } from "./filter/matcher";
+import { allWeakWords, createBlockMatcher } from "./filter/blocks";
 import {
   buildMessages,
   type ReportAward,
   type ReportItem,
   type ReportTender,
 } from "./report/format";
-import { sendMessage } from "./telegram/send";
+import { sendMessage, telegramConfigured } from "./telegram/send";
+import { emailConfigured, sendEmail, telegramHtmlToEmail } from "./email/send";
 import { sleep } from "./utils/sleep";
 import { getState, setState } from "./db/store";
 import { getSettings } from "./db/settings";
@@ -28,13 +29,18 @@ const kyivTime = now.toLocaleTimeString("en-GB", {
   hour12: false,
 });
 
-const findHits = createDetailedMatcher(config.blocks, config.exclude);
-const weakWords = new Set(config.weak ?? []);
+const matchTender = createBlockMatcher(config);
+const weakWords = allWeakWords(config);
+const useTelegram = telegramConfigured();
+const useEmail = emailConfigured();
+if (!dryRun && !useTelegram && !useEmail) {
+  throw new Error("set TELEGRAM_* or SMTP_USER/SMTP_PASS/EMAIL_TO, nothing to send to");
+}
 
 await initDb();
 
 // the digest can be switched off in the UI settings; --dry still works
-if (!dryRun && !(await getSettings()).telegramEnabled) {
+if (!dryRun && !useEmail && !(await getSettings()).telegramEnabled) {
   console.log("telegram digest is off in settings, skipping");
   await sequelize.close();
   process.exit(0);
@@ -117,13 +123,15 @@ const tenders: ReportTender[] = rows.map((row) => {
   const rowItems = itemsByTender.get(row.id) ?? [];
 
   // positions are not stored, so the hits are recomputed from the saved texts
-  const hits = findHits({
+  const match = matchTender({
+    amount: row.budgetAmount === null ? null : Number(row.budgetAmount),
     title: row.title,
     items: rowItems.map((item) => ({
       description: item.description,
       classification: { id: item.cpvCode },
     })),
   });
+  const hits = match.hits;
 
   return {
     id: row.id,
@@ -152,32 +160,46 @@ const tenders: ReportTender[] = rows.map((row) => {
       row.matchedWords.every((word) => weakWords.has(word)),
     items: rowItems,
     awards: awardsByTender.get(row.id) ?? [],
+    block: match.blocks[0],
+    categories: match.categories,
   };
 });
 
 const messages = buildMessages(tenders, config.blocks);
+const subjectDate = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Kyiv" });
 
 if (messages.length === 0) {
   console.log("no new tenders");
   // a short "nothing today" also tells that the whole chain is alive
-  if (!dryRun) await sendMessage("Нових тендерів за ключовими словами немає.");
+  const empty = "Нових тендерів за ключовими словами немає.";
+  if (!dryRun) {
+    if (useEmail) await sendEmail(`Prozorro ${subjectDate}: brak nowych przetargów`, empty);
+    if (useTelegram) await sendMessage(empty);
+  }
+} else if (dryRun) {
+  for (const message of messages) console.log(`${message.text}\n${"=".repeat(30)}`);
+  console.log(`dry run: ${messages.length} message(s), ${tenders.length} tender(s)`);
 } else {
+  // e-mail first, as one digest; if it fails nothing is marked and the next run retries
+  if (useEmail) {
+    await sendEmail(
+      `Prozorro ${subjectDate}: ${tenders.length} nowych przetargów`,
+      messages.map((message) => telegramHtmlToEmail(message.text)).join("<hr>"),
+    );
+    console.log(`e-mail sent: ${tenders.length} tender(s)`);
+  }
   for (const message of messages) {
-    if (dryRun) {
-      console.log(`${message.text}\n${"=".repeat(30)}`);
-      continue;
+    if (useTelegram) {
+      await sendMessage(message.text);
+      await sleep(1100); // Telegram allows about one message per second to a chat
     }
-    await sendMessage(message.text);
     // mark right away: if a later message fails, these won't be sent twice
     await TenderRow.update(
       { notifiedAt: new Date() },
       { where: { id: message.ids } },
     );
-    await sleep(1100); // Telegram allows about one message per second to a chat
   }
-  console.log(
-    `${dryRun ? "dry run: " : "sent: "}${messages.length} message(s), ${tenders.length} tender(s)`,
-  );
+  console.log(`sent: ${messages.length} message(s), ${tenders.length} tender(s)`);
 }
 
 if (scheduled && !dryRun) await setState(REPORT_DATE_KEY, kyivDate);

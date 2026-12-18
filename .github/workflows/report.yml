@@ -20,16 +20,18 @@ jobs:
       KEYWORDS_JSON: ${{ secrets.KEYWORDS_JSON }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      EMAIL_TO: ${{ secrets.EMAIL_TO }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
           cache: npm
-      - run: npm ci
+      - run: npm install --no-audit --no-fund
       # on schedule: once a day after 08:30, by hand: send right now
       - run: npm run report -- --scheduled
         if: github.event_name == 'schedule'
       - run: npm run report
         if: github.event_name == 'workflow_dispatch'
-        

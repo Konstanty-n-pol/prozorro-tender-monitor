@@ -1,6 +1,7 @@
 import { initDb, sequelize } from "./db/models";
 import { COLLECT_OK_KEY, getState, setState } from "./db/store";
-import { sendMessage } from "./telegram/send";
+import { sendMessage, telegramConfigured } from "./telegram/send";
+import { emailConfigured, sendEmail } from "./email/send";
 
 const ALERT_KEY = "last_health_alert";
 // GitHub starts the "hourly" job every 3-5 hours in practice, the longest gap seen was 5.4 h
@@ -35,9 +36,9 @@ if (!lastOk) {
         hour: "2-digit",
         minute: "2-digit",
       });
-      await sendMessage(
-        `⚠️ Збір тендерів не відпрацьовував уже ${Math.floor(silence)} год. Остання успішна збірка: ${when}. Перевір GitHub Actions.`,
-      );
+      const alert = `⚠️ Збір тендерів не відпрацьовував уже ${Math.floor(silence)} год. Остання успішна збірка: ${when}. Перевір GitHub Actions.`;
+      if (telegramConfigured()) await sendMessage(alert);
+      if (emailConfigured()) await sendEmail("⚠️ Prozorro monitor: zbieranie stoi", alert);
       await setState(ALERT_KEY, new Date().toISOString());
       console.log("alert sent");
     }

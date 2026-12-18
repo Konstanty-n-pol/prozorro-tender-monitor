@@ -2,6 +2,9 @@ import "dotenv/config";
 
 const MAX_LENGTH = 4096; // Telegram's limit for one message
 
+export const telegramConfigured = () =>
+  Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
+
 /** Sends one HTML message to the configured chat. */
 export async function sendMessage(html: string): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN;

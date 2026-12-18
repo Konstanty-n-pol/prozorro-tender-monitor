@@ -1,9 +1,30 @@
 import "dotenv/config";
 import { existsSync, readFileSync } from "node:fs";
 
+export interface Category {
+  name: string;
+  keywords?: string[];
+  cpv?: string[];
+}
+
 export interface KeywordBlock {
   name: string;
   keywords: string[];
+  // everything below is optional and applies to this block only
+  exclude?: string[];
+  // CPV codes that are enough on their own to put a tender into this block
+  cpv?: string[];
+  // positions under these CPV codes never count for this block (e.g. fuel for generators)
+  cpvExclude?: string[];
+  // true: this block needs a keyword AND one of its CPV codes
+  requireCpv?: boolean;
+  // a match by keyword only also needs a position whose CPV starts with one of these ("31", "09")
+  cpvPrefixes?: string[];
+  // tenders with a known budget below this (UAH) are skipped; no budget passes
+  minAmount?: number;
+  weak?: string[];
+  // labels shown on the card, e.g. Diesel / Petrol / Emergency
+  categories?: Category[];
 }
 
 export interface SearchConfig {

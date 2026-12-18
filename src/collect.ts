@@ -10,8 +10,7 @@ import {
   setState,
   type TenderEntry,
 } from "./db/store";
-import { findCpvMatches } from "./filter/cpv";
-import { createMatcher } from "./filter/matcher";
+import { createBlockMatcher } from "./filter/blocks";
 import {
   fetchTender,
   offsetHoursAgo,
@@ -22,7 +21,7 @@ import { fetchActiveSince } from "./prozorro/sync";
 import { mapInBatches } from "./utils/batch";
 
 const CHUNK_SIZE = 200;
-const findWords = createMatcher(config.blocks, config.exclude);
+const matchTender = createBlockMatcher(config);
 
 console.time("run");
 await initDb();
@@ -69,12 +68,12 @@ for (let i = 0; i < fresh.length; i += CHUNK_SIZE) {
   const entries: TenderEntry[] = loaded
     .filter((t): t is Tender => t !== null)
     .map((tender) => {
-      const words = findWords(tender);
-      const cpv = findCpvMatches(tender, config.cpv);
-      // keyword AND cpv works like a manual search, otherwise either is enough
-      const matched = config.requireCpv
-        ? words.length > 0 && cpv.length > 0
-        : words.length > 0 || cpv.length > 0;
+      // per-block keywords, exclusions and CPV codes (see filter/blocks.ts)
+      const { words, cpv, matched } = matchTender({
+        title: tender.title,
+        items: tender.items,
+        amount: tender.value?.amount,
+      });
       return { tender, words, cpv, matched };
     });
 
