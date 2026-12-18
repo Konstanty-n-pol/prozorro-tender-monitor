@@ -8,8 +8,16 @@ import {
   type InferCreationAttributes,
 } from "sequelize";
 
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error("DATABASE_URL is not set, check your .env");
+const raw = process.env.DATABASE_URL;
+if (!raw) throw new Error("DATABASE_URL is not set, check your .env");
+// Neon's "Connect" panel also offers `psql '...'` and `DATABASE_URL=...` snippets;
+// take just the connection string out of whatever was pasted
+const url = raw.match(/postgres(?:ql)?:\/\/[^\s'"`]+/)?.[0];
+if (!url) {
+  throw new Error(
+    "DATABASE_URL does not contain a postgresql:// connection string, check the secret",
+  );
+}
 
 // cloud databases (Neon) only accept encrypted connections
 const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
