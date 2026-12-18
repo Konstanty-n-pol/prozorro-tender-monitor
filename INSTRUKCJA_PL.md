@@ -17,6 +17,7 @@ BESS / fotowoltaika, Generatory, Starlink, Drony, Automatyka / Robotyka, Rozdzie
 | `SMTP_USER` | Twój adres Gmail | dla maila |
 | `SMTP_PASS` | hasło aplikacji Gmail (16 znaków), NIE zwykłe hasło | dla maila |
 | `EMAIL_TO` | adres odbiorcy (kilka: po przecinku) | dla maila |
+| `EXCEL_TO` | adres dla agenta Excel (gdy inny niż `EMAIL_TO`) | nie |
 | `TELEGRAM_BOT_TOKEN` | @BotFather → `/newbot` | dla Telegrama |
 | `TELEGRAM_CHAT_ID` | `https://api.telegram.org/bot<TOKEN>/getUpdates` → `chat.id` | dla Telegrama |
 
@@ -71,6 +72,27 @@ Jak to działa:
 - W raporcie sekcja „🛡 DPA (MON)” jest na samej górze. Karty mają oznaczenia 🆕 Новий / 🔄 Змінено, a ⭐ pokazuje zgodność z Twoimi blokami (Starlink, Generatory, Drony…).
 - „🔒 приховано” oznacza, że zwycięzca jest wybrany, ale jego nazwa nie jest opublikowana.
 - Przetargi obserwowanych zamawiających nie są ukrywane po terminie składania ofert, bo zwycięzca i zmiany pojawiają się później.
+
+## Agent Excel (podsumowanie mailem)
+
+Workflow `excel` wysyła mailem plik `.xlsx` ze wszystkimi przetargami z bazy z ostatnich N dni. Arkusze:
+
+| Arkusz | Zawartość |
+|---|---|
+| Podsumowanie | liczba i suma budżetów na blok, obserwowani zamawiający, top 10 zamawiających i zwycięzców |
+| Przetargi | przetargi z bloków słów: blok, kategorie, numer (link), tytuł, zamawiający, budżet, termin, status, CPV, zwycięzca |
+| DPA (MON) | przetargi obserwowanych zamawiających, z kolumnami: zgodne z blokami, dostawca ukryty, ostatnia zmiana |
+| Zwycięzcy | każdy zwycięzca z nazwą: EDRPOU, kwota, data, czyli gotowa lista konkurencji |
+
+Kiedy działa:
+- **Automatycznie:** w poniedziałki ok. 08:40 (czas kijowski), za ostatnie 7 dni.
+- **Ręcznie:** zakładka Actions → `excel` → **Run workflow**. Wpisz adres e-mail i liczbę dni (1–366).
+
+Dokąd wysyła: adres wpisany przy ręcznym uruchomieniu, w przeciwnym razie sekret `EXCEL_TO`, a jeśli go nie ma, `EMAIL_TO`. Kilka adresów oddziel przecinkiem. Adres wpisany ręcznie jest widoczny w historii uruchomień publicznego repo. Stałego odbiorcę lepiej wpisać jako sekret `EXCEL_TO`.
+
+Daty w pliku są w czasie kijowskim, a sumy obejmują tylko kwoty w UAH.
+
+Lokalnie: `npm run excel -- --days 30 --to adres@gmail.com` albo `npm run excel -- --dry --out plik.xlsx` (sam plik, bez wysyłki).
 
 ## Baza danych: migracje
 

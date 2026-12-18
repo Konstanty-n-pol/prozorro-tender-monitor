@@ -1,0 +1,44 @@
+name: excel
+
+# Excel summary agent: every tender stored in the last N days, sent as an .xlsx by e-mail
+on:
+  schedule:
+    # Mondays 06:41 UTC (08:41 Kyiv in winter), right after the morning report
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      email:
+        description: "Adres e-mail odbiorcy (puste = sekret EXCEL_TO albo EMAIL_TO). Uwaga: w publicznym repo widoczny w historii uruchomień"
+        required: false
+        default: ""
+      days:
+        description: "Ile ostatnich dni podsumować (1-366)"
+        required: false
+        default: "7"
+
+concurrency:
+  group: excel
+  cancel-in-progress: false
+
+jobs:
+  excel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      # inputs go in through env, never pasted into the shell line
+      - run: npm run excel
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          KEYWORDS_JSON: ${{ secrets.KEYWORDS_JSON }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          EXCEL_TO: ${{ secrets.EXCEL_TO }}
+          INPUT_EMAIL: ${{ inputs.email }}
+          INPUT_DAYS: ${{ inputs.days }}

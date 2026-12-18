@@ -13,10 +13,22 @@ export const telegramHtmlToEmail = (html: string) =>
     .map((block) => `<p>${block.replace(/\n/g, "<br>")}</p>`)
     .join("")}</div>`;
 
-/** Sends one HTML e-mail to EMAIL_TO (several addresses: comma-separated). */
-export async function sendEmail(subject: string, html: string): Promise<void> {
-  if (!emailConfigured()) {
-    throw new Error("SMTP_USER, SMTP_PASS and EMAIL_TO must be set");
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+}
+
+/**
+ * Sends one HTML e-mail to EMAIL_TO, or to `to` when given (several addresses: comma-separated).
+ */
+export async function sendEmail(
+  subject: string,
+  html: string,
+  options: { to?: string; attachments?: EmailAttachment[] } = {},
+): Promise<void> {
+  const to = options.to || process.env.EMAIL_TO;
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS || !to) {
+    throw new Error("SMTP_USER, SMTP_PASS and a recipient (EMAIL_TO) must be set");
   }
   const transport = nodemailer.createTransport({
     host: process.env.SMTP_HOST ?? "smtp.gmail.com",
@@ -26,8 +38,9 @@ export async function sendEmail(subject: string, html: string): Promise<void> {
   });
   await transport.sendMail({
     from: `Prozorro monitor <${process.env.SMTP_USER}>`,
-    to: process.env.EMAIL_TO,
+    to,
     subject,
     html: html.includes("<div") ? html : telegramHtmlToEmail(html),
+    attachments: options.attachments,
   });
 }
