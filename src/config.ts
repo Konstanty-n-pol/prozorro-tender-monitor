@@ -44,6 +44,8 @@ export interface SearchConfig {
   blocks: KeywordBlock[];
   // every tender of these buyers is kept and followed for changes, keywords or not
   buyers?: WatchedBuyer[];
+  // English copy of the Excel files with amounts in another currency (needs ANTHROPIC_API_KEY)
+  translate?: { enabled: boolean; currency?: string };
 }
 
 function readRaw(): string {

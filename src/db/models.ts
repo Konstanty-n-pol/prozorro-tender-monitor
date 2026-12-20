@@ -286,6 +286,17 @@ const MIGRATIONS = [
   `ALTER TABLE tenders ADD COLUMN IF NOT EXISTS change_note TEXT`,
   `CREATE INDEX IF NOT EXISTS tenders_watched_buyer_idx ON tenders (watched_buyer)`,
   `CREATE INDEX IF NOT EXISTS tenders_procuring_entity_edrpou_idx ON tenders (procuring_entity_edrpou)`,
+  // 2026-12: English Excel copy, a translation cache and NBU rates as a fallback
+  `CREATE TABLE IF NOT EXISTS translations (
+     source_hash CHAR(64) PRIMARY KEY,
+     source TEXT NOT NULL,
+     target TEXT NOT NULL,
+     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS fx_rates (
+     rate_date DATE NOT NULL,
+     currency VARCHAR(3) NOT NULL,
+     uah_per_unit NUMERIC(14, 6) NOT NULL,
+     PRIMARY KEY (rate_date, currency))`,
 ];
 
 /** Creates the tables if they don't exist yet and adds columns introduced later. */

@@ -1,0 +1,63 @@
+PROMPT: AGENT TŁUMACZĄCY EXCEL NA ANGIELSKI + PRZELICZENIE NA EUR
+Projekt: Monitor przetargów Prozorro (Kacper Konstanty)
+Wersja: 20.12.2026
+
+## Kontekst
+Repo: https://github.com/Konstanty-n-pol/prozorro-tender-monitor (TypeScript/Node, Neon Postgres, GitHub Actions).
+Monitor buduje plik Excel z przetargami Prozorro:
+- src/report/xlsx.ts: raport dzienny, jeden wiersz na pozycję, arkusze „DPA (MON)”, „Przetargi”, „Bez przetargu”
+- src/excel.ts: podsumowanie tygodniowe, arkusze „Podsumowanie”, „Przetargi”, „DPA (MON)”, „Zwycięzcy”
+Teksty w komórkach są po ukraińsku (tytuły, pozycje, zamawiający, zwycięzcy). Kwoty są w UAH.
+
+## Zadanie
+Dodaj krok, który PO zbudowaniu Excela tworzy jego angielską wersję z kwotami w EUR i wysyła ją jako drugi załącznik (*_EN.xlsx) w tym samym mailu.
+
+## Wymagania
+1. Tłumaczenie na angielski:
+   - tłumacz kolumny: tytuł przetargu, pozycja, zamawiający, zwycięzca, zmiany;
+   - nagłówki, statusy, rodzaje procedur, jednostki i nazwy arkuszy tłumacz stałą mapą w kodzie, bez modelu;
+   - nie tłumacz numerów przetargów, linków, kodów CPV i EDRPOU, liczb, dat ani słów kluczowych.
+
+2. Przewalutowanie na EUR:
+   - kurs pobieraj z oficjalnego API NBU (kurs EUR/UAH z dnia raportu), deterministycznie, bez LLM;
+   - zanim zaczniesz, sprawdź na żywo URL i format odpowiedzi API;
+   - kwoty w EUR wstaw obok kwot w UAH w osobnych kolumnach i zostaw oryginał;
+   - kwoty w innych walutach przelicz przez UAH tym samym źródłem;
+   - na arkuszu „Podsumowanie” albo w pierwszym wierszu dopisz notkę: kurs, data, źródło.
+
+3. Minimalne zużycie tokenów (najważniejsze):
+   - do modelu wysyłaj tylko unikalne teksty: zbierz komórki do tłumaczenia, usuń duplikaty, przytnij spacje;
+   - dodaj cache tłumaczeń w Neon: tabela translations (source_hash PK, source, target, created_at) z migracją w stylu istniejącego initDb/MIGRATIONS; do modelu idą tylko teksty spoza cache;
+   - nazwy zamawiających i zwycięzców powtarzają się codziennie, więc mają trafiać w cache;
+   - teksty wysyłaj w paczkach (np. do 150 tekstów lub ~6k tokenów wejścia) jako ponumerowaną listę JSON; model zwraca tylko JSON {id: tłumaczenie}, bez komentarzy;
+   - użyj najtańszego modelu Claude (claude-haiku-5-5), krótkiego promptu systemowego (≤ 60 słów), temperature: 0, max_tokens dopasowanego do paczki;
+   - instrukcja dla modelu: zwięzłe tłumaczenie techniczne/zakupowe, formy prawne (ТОВ → LLC, ДП → SE, ПП → PE) i skróty (ЗСУ, БпЛА) według stałego glosariusza wklejonego w prompt, bez dopisków;
+   - loguj liczbę tekstów: z cache / wysłanych / tokeny wejścia i wyjścia (z pola usage odpowiedzi API).
+
+4. Odporność:
+   - brak ANTHROPIC_API_KEY albo błąd API: wyślij tylko wersję ukraińską z dopiskiem w mailu, bez wywracania raportu;
+   - brak kursu NBU: użyj ostatniego zapisanego kursu z bazy i oznacz to w pliku;
+   - zła odpowiedź modelu (nie-JSON, brak id): ponów tę paczkę raz, potem zostaw oryginał w komórce.
+
+5. Konfiguracja:
+   - sekret ANTHROPIC_API_KEY;
+   - włącznik "translate": { "enabled": true, "currency": "EUR" } w KEYWORDS_JSON (domyślnie wyłączony);
+   - dodaj nowe sekrety do workflowów report.yml i excel.yml.
+
+## Zasady
+- Nie zmieniaj istniejącej logiki zbierania i filtrowania.
+- Kod tłumaczenia w osobnym module (np. src/translate/), wywoływany z report.ts i excel.ts.
+- Żadnych kluczy w kodzie ani w logach.
+- Odpowiadaj po polsku, zwięźle.
+
+## Testy
+- Lokalny Postgres, prawdziwy feed Prozorro (przez Firecrawl, jeśli API jest zablokowane), test raportu dziennego i tygodniowego w trybie --dry.
+- Sprawdź pliki openpyxl: kolumny EUR = UAH / kurs (±0,01), kody i linki bez zmian, brak komórek z cyrylicą w przetłumaczonych kolumnach (poza błędami API).
+- Uruchom dwa razy z rzędu: drugie uruchomienie ma wysłać do modelu 0 tekstów (wszystko z cache).
+- Podaj zużycie tokenów i szacowany koszt na jeden raport dzienny.
+
+## Gotowe, gdy
+- typecheck i lint przechodzą;
+- w mailu są dwa załączniki: UA i EN z EUR;
+- INSTRUKCJA_PL.md opisuje: sekret, włącznik, źródło kursu, cache, koszt;
+- zmiany są wypchnięte do repo, a tracker zaktualizowany.
