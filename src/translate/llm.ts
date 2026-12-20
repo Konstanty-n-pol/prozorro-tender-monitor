@@ -82,7 +82,6 @@ async function callModel(
       model: MODEL,
       // English is shorter than the Cyrillic source; the cap only guards runaway output
       max_tokens: Math.min(8000, Math.ceil(chars / 2) + 50 * batch.length + 100),
-      temperature: 0,
       system: SYSTEM,
       messages: [{ role: "user", content: JSON.stringify(input) }],
     }),
