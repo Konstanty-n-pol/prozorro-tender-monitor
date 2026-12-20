@@ -10,6 +10,7 @@
     "health": "tsx src/health.ts",
     "recheck": "tsx src/recheck.ts",
     "excel": "tsx src/excel.ts",
+    "backfill": "tsx src/backfill.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "server": "tsx src/server/index.ts",

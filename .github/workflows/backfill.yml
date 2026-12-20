@@ -1,0 +1,33 @@
+name: backfill
+
+# One-off catch-up of watched buyers (e.g. DPA) from the last N days, started by hand
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Ile dni wstecz przejrzeć feed (1-366)"
+        required: false
+        default: "30"
+
+# same group as collect: the two never write to the database at once
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      # the input goes in through env, never pasted into the shell line
+      - run: npm run backfill
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          KEYWORDS_JSON: ${{ secrets.KEYWORDS_JSON }}
+          INPUT_DAYS: ${{ inputs.days }}

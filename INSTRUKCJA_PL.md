@@ -74,6 +74,10 @@ Jak to działa:
 - „🔒 приховано” oznacza, że zwycięzca jest wybrany, ale jego nazwa nie jest opublikowana.
 - Przetargi obserwowanych zamawiających nie są ukrywane po terminie składania ofert, bo zwycięzca i zmiany pojawiają się później.
 
+### Dociągnięcie starszych przetargów (backfill)
+
+Monitor śledzi obserwowanych zamawiających od chwili ich dodania. Starsze przetargi dociąga workflow **backfill** (Actions → backfill → Run workflow, pole „Ile dni wstecz”, domyślnie 30). Przegląda feed Prozorro od tej daty (dla 30 dni ok. 30–60 min), zapisuje przetargi zamawiających z `buyers` w każdym statusie i aktualizuje już zapisane. Zwykłych przetargów nie rusza, a punkt startu godzinowego zbierania zostaje bez zmian. Można go uruchomić ponownie bez duplikatów. Dociągnięte przetargi pojawią się w najbliższym raporcie jako 🆕.
+
 ## Agent Excel (podsumowanie mailem)
 
 Workflow `excel` wysyła mailem plik `.xlsx` ze wszystkimi przetargami z bazy z ostatnich N dni. Arkusze:
@@ -137,5 +141,5 @@ Jeśli przyjdzie „⚠️ Збір тендерів не відпрацьову
 - GitHub wyłącza harmonogramy po 60 dniach bez aktywności w repo: raz na 2 miesiące zrób dowolny commit.
 - Monitor bierze przetargi otwarte (active.tendering/enquiries) oraz zakupy bez przetargu (z nazwą zwycięzcy).
 - Feed jest pobierany razem z danymi zamawiającego, więc każda strona jest większa (ok. 2 MB na 1000 rekordów). Przy kilku tysiącach zmian na przebieg to wciąż kilka minut.
-- Obserwowani zamawiający są śledzeni od momentu włączenia. Starszych przetargów DPA monitor sam nie dociągnie.
+- Obserwowani zamawiający są śledzeni od momentu włączenia. Starsze przetargi dociąga ręcznie workflow backfill (patrz wyżej).
 - Tylko Prozorro. SmartTender to platforma w systemie Prozorro, więc jego przetargi są już w feedzie. TED/UNGM wymagają osobnego źródła.
