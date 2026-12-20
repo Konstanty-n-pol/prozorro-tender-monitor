@@ -6,8 +6,9 @@ import { MODEL_GLOSSARY } from "./glossary";
 // Unique texts → English, through a cache in Postgres; only cache misses reach the model.
 
 const MODEL = process.env.TRANSLATE_MODEL ?? "claude-haiku-5-5";
-const BATCH_TEXTS = 150;
-const BATCH_CHARS = 10_000; // ≈ 4–6k input tokens of Cyrillic
+const BATCH_TEXTS = 60;
+const BATCH_CHARS = 5_000; // ≈ 2–3k input tokens of Cyrillic; smaller answers rarely break
+const PARALLEL = 4; // requests in flight at once
 const SYSTEM =
   "Translate each JSON value from Ukrainian or Polish to concise English for a procurement spreadsheet. " +
   "Keep numbers, codes, brands, model names and units as written. Use: " +
@@ -80,8 +81,8 @@ async function callModel(
     },
     body: JSON.stringify({
       model: MODEL,
-      // English is shorter than the Cyrillic source; the cap only guards runaway output
-      max_tokens: Math.min(8000, Math.ceil(chars / 2) + 50 * batch.length + 100),
+      // only a guard against runaway output: billing counts the tokens actually produced
+      max_tokens: Math.min(8000, chars + 30 * batch.length + 200),
       system: SYSTEM,
       messages: [{ role: "user", content: JSON.stringify(input) }],
     }),
@@ -91,10 +92,12 @@ async function callModel(
   if (!response.ok) throw new Error(`Anthropic API ${response.status}: ${(await response.text()).slice(0, 300)}`);
   const body = (await response.json()) as {
     content: { type: string; text?: string }[];
+    stop_reason?: string;
     usage?: { input_tokens: number; output_tokens: number };
   };
   stats.inputTokens += body.usage?.input_tokens ?? 0;
   stats.outputTokens += body.usage?.output_tokens ?? 0;
+  if (body.stop_reason === "max_tokens") return null; // cut-off JSON
   const text = body.content.map((part) => part.text ?? "").join("").trim();
   try {
     const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
@@ -103,6 +106,33 @@ async function callModel(
   } catch {
     return null;
   }
+}
+
+// A malformed answer gets one more try; a batch that still fails is split in half,
+// so one awkward text cannot take its neighbours down. A single text that fails stays as is.
+async function translateBatch(
+  batch: string[],
+  map: Map<string, string>,
+  stats: TranslateStats,
+): Promise<void> {
+  stats.sent += batch.length;
+  const result = (await callModel(batch, stats)) ?? (await callModel(batch, stats));
+  if (!result) {
+    stats.sent -= batch.length;
+    if (batch.length > 1) {
+      const half = Math.ceil(batch.length / 2);
+      await translateBatch(batch.slice(0, half), map, stats);
+      await translateBatch(batch.slice(half), map, stats);
+      return;
+    }
+    stats.sent += 1;
+    stats.failed += 1;
+    map.set(batch[0], batch[0]);
+    return;
+  }
+  const pairs = batch.map((text, i) => [text, result[String(i)].trim()] as [string, string]);
+  await writeCache(pairs.filter(([, target]) => target));
+  for (const [source, target] of pairs) map.set(source, target || source);
 }
 
 /**
@@ -128,18 +158,12 @@ export async function translateTexts(
     throw new Error("ANTHROPIC_API_KEY is not set");
   }
 
-  for (const batch of batches(missing)) {
-    stats.sent += batch.length;
-    // a malformed answer gets one more try, then the originals stay
-    const result = (await callModel(batch, stats)) ?? (await callModel(batch, stats));
-    if (!result) {
-      stats.failed += batch.length;
-      for (const text of batch) map.set(text, text);
-      continue;
+  const queue = batches(missing);
+  const worker = async () => {
+    for (let batch = queue.shift(); batch; batch = queue.shift()) {
+      await translateBatch(batch, map, stats);
     }
-    const pairs = batch.map((text, i) => [text, result[String(i)].trim()] as [string, string]);
-    await writeCache(pairs.filter(([, target]) => target));
-    for (const [source, target] of pairs) map.set(source, target || source);
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, worker));
   return { map, stats };
 }
