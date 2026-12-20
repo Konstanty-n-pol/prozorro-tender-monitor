@@ -12,6 +12,7 @@ import {
 import { sendMessage, telegramConfigured } from "./telegram/send";
 import { emailConfigured, sendEmail } from "./email/send";
 import { digestWorkbook, type DigestSheet } from "./report/xlsx";
+import { englishAttachment } from "./translate/workbook";
 import { isNoTender } from "./prozorro/sync";
 import { writeFileSync } from "node:fs";
 import { sleep } from "./utils/sleep";
@@ -263,18 +264,30 @@ if (messages.length === 0) {
   // --xlsx file.xlsx: also write the Excel the e-mail would carry
   const xlsxIndex = process.argv.indexOf("--xlsx");
   if (xlsxIndex >= 0) {
-    writeFileSync(process.argv[xlsxIndex + 1] ?? xlsxName, await digestWorkbook(sheets));
-    console.log(emailBody());
+    const out = process.argv[xlsxIndex + 1] ?? xlsxName;
+    const xlsx = await digestWorkbook(sheets);
+    writeFileSync(out, xlsx);
+    const en = await englishAttachment(xlsx, out);
+    if (en.attachment) writeFileSync(en.attachment.filename, en.attachment.content);
+    console.log(emailBody() + (en.note ? `\n\n${en.note}` : ""));
   }
   console.log(`dry run: ${messages.length} message(s), ${tenders.length} tender(s)`);
 } else {
   // e-mail first, as one Excel digest; if it fails nothing is marked and the next run retries
   if (useEmail) {
+    const xlsx = await digestWorkbook(sheets);
+    // optional English copy with EUR; a failure only adds a line to the e-mail
+    const en = await englishAttachment(xlsx, xlsxName);
     await sendEmail(
       `Prozorro ${subjectDate}: ${keywordTenders.length} nowych przetargów` +
         (watchedRows.length > 0 ? `, ${watchedRows.length} DPA / kupujący` : ""),
-      emailBody(),
-      { attachments: [{ filename: xlsxName, content: await digestWorkbook(sheets) }] },
+      emailBody() + (en.note ? `\n\n${en.note}` : ""),
+      {
+        attachments: [
+          { filename: xlsxName, content: xlsx },
+          ...(en.attachment ? [en.attachment] : []),
+        ],
+      },
     );
     console.log(`e-mail sent: ${tenders.length} tender(s), Excel attached`);
   }

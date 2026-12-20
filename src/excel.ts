@@ -4,6 +4,7 @@ import { Op } from "sequelize";
 import { config } from "./config";
 import { AwardRow, initDb, ItemRow, sequelize, TenderRow } from "./db/models";
 import { sendEmail } from "./email/send";
+import { englishAttachment } from "./translate/workbook";
 import { createBlockMatcher } from "./filter/blocks";
 import { tenderUrl } from "./prozorro/client";
 import { isNoTender } from "./prozorro/sync";
@@ -456,22 +457,27 @@ console.log(
   `tenders: ${records.length} (keywords ${keywordRecs.length}, watched buyers ${watchedRecs.length}), file ${filename}, ${Math.round(buffer.length / 1024)} KB`,
 );
 
+// optional English copy with amounts in EUR (config.translate)
+const en = await englishAttachment(buffer, filename);
+
 if (dryRun) {
   const out = arg("out") ?? filename;
   writeFileSync(out, buffer);
-  console.log(`dry run: written to ${out}, nothing sent`);
+  if (en.attachment) writeFileSync(out.replace(/\.xlsx$/, "_EN.xlsx"), en.attachment.content);
+  console.log(`dry run: written to ${out}, nothing sent. ${en.note}`);
 } else {
   const lines = [
     `<b>Prozorro: podsumowanie ${fmtDay(since)} – ${fmtDay(now)}</b>`,
     `Przetargi: ${records.length} (bloki słów: ${keywordRecs.length}, obserwowani zamawiający: ${watchedRecs.length}).`,
     `Szczegóły w załączniku: arkusze Podsumowanie, Przetargi, ${watchedGroups.map((e) => buyerName.get(e) ?? e).join(", ") || "—"}, Zwycięzcy.`,
+    ...(en.note ? [en.note] : []),
   ];
   await sendEmail(
     `Prozorro: podsumowanie Excel ${fmtDay(now)} (${records.length} przetargów)`,
     lines.join("\n\n"),
     {
       to,
-      attachments: [{ filename, content: buffer }],
+      attachments: [{ filename, content: buffer }, ...(en.attachment ? [en.attachment] : [])],
     },
   );
   // the address is not printed: the run log of a public repo is public

@@ -18,5 +18,9 @@
       "edrpou": "44725823",
       "name": "DPA (MON)"
     }
-  ]
+  ],
+  "translate": {
+    "enabled": false,
+    "currency": "EUR"
+  }
 }

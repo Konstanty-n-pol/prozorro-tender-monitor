@@ -18,6 +18,7 @@ BESS / fotowoltaika, Generatory, Starlink, Drony, Automatyka / Robotyka, Rozdzie
 | `SMTP_PASS` | hasło aplikacji Gmail (16 znaków), NIE zwykłe hasło | dla maila |
 | `EMAIL_TO` | adres odbiorcy (kilka: po przecinku) | dla maila |
 | `EXCEL_TO` | adres dla agenta Excel (gdy inny niż `EMAIL_TO`) | nie |
+| `ANTHROPIC_API_KEY` | klucz z console.anthropic.com, do wersji EN | dla wersji EN |
 | `TELEGRAM_BOT_TOKEN` | @BotFather → `/newbot` | dla Telegrama |
 | `TELEGRAM_CHAT_ID` | `https://api.telegram.org/bot<TOKEN>/getUpdates` → `chat.id` | dla Telegrama |
 
@@ -94,9 +95,33 @@ Daty w pliku są w czasie kijowskim, a sumy obejmują tylko kwoty w UAH.
 
 Lokalnie: `npm run excel -- --days 30 --to adres@gmail.com` albo `npm run excel -- --dry --out plik.xlsx` (sam plik, bez wysyłki).
 
+## Wersja angielska z kwotami w EUR
+
+Po zbudowaniu Excela (raport dzienny i agent tygodniowy) monitor tworzy jego kopię po angielsku, z kwotami w EUR obok kwot w UAH, i dołącza ją do tego samego maila jako `*_EN.xlsx`. Prompt, według którego to zbudowano, leży w `docs/prompts/prompt_agent_tlumaczenie_EN_EUR.txt`.
+
+Włączenie:
+1. Klucz API z https://console.anthropic.com → sekret `ANTHROPIC_API_KEY`.
+2. W `keywords.local.json`: `"translate": { "enabled": true, "currency": "EUR" }`, a potem wklejenie pliku do sekretu `KEYWORDS_JSON`.
+
+Jak to działa:
+- **Kurs:** oficjalny kurs NBU z dnia raportu (bank.gov.ua). Liczy go kod, bez modelu. Kurs, datę i źródło wpisuję w pierwszym wierszu każdego arkusza albo pod tytułem arkusza Summary. Inne waluty przeliczam przez UAH.
+- **Stałe teksty** (nagłówki, statusy, jednostki, nazwy arkuszy) tłumaczy mapa w kodzie (`src/translate/glossary.ts`), bez modelu.
+- **Wolne teksty** (tytuły, pozycje, zamawiający, zwycięzcy, zmiany, nazwy bloków) idą do modelu `claude-haiku-5-5`, ale tylko unikalne i tylko te, których nie ma w cache (tabela `translations` w Neon). Nazwy zamawiających i zwycięzców powtarzają się, więc z czasem prawie wszystko pochodzi z cache.
+- **Bez tłumaczenia:** numery przetargów, linki, CPV, EDRPOU, liczby, daty i słowa kluczowe.
+- **Log uruchomienia** pokazuje: liczbę unikalnych tekstów, ile z cache, ile wysłanych, tokeny wejścia/wyjścia.
+
+Gdy coś nie działa, raport i tak wychodzi:
+- **brak klucza albo błąd API:** idzie tylko wersja UA, a mail dostaje dopisek;
+- **NBU niedostępny:** użyty jest ostatni zapisany kurs (tabela `fx_rates`), z oznaczeniem;
+- **zła odpowiedź modelu:** jedna ponowna próba, potem w komórce zostaje oryginał (i nie trafia do cache).
+
+Koszt (szacunek): Haiku kosztuje 0,10 USD za 1 mln tokenów wejścia i 0,50 USD za 1 mln tokenów wyjścia. Dzień z ok. 500 przetargami to ok. 2 centy USD, zwykły dzień z cache poniżej 1 centa, czyli łącznie poniżej 0,50 USD miesięcznie. Dokładne liczby tokenów są w logu każdego uruchomienia.
+
 ## Baza danych: migracje
 
 Kod sam aktualizuje bazę przy każdym uruchomieniu (`initDb` w `src/db/models.ts`): tworzy brakujące tabele i dodaje nowe kolumny poleceniami `ADD COLUMN IF NOT EXISTS`. Istniejące dane zostają, a ponowne uruchomienie niczego nie psuje. Nic nie musisz robić ręcznie.
+
+Tabele dla wersji EN: `translations` (cache tłumaczeń) i `fx_rates` (kursy NBU).
 
 Kolumny dodane dla DPA w tabeli `tenders`: `watched_buyer` (EDRPOU obserwowanego zamawiającego, z indeksem), `supplier_hidden`, `changed_at`, `change_note`. Dodany jest też indeks na `procuring_entity_edrpou`.
 

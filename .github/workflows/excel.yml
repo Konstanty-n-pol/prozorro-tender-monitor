@@ -39,6 +39,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           EXCEL_TO: ${{ secrets.EXCEL_TO }}
           INPUT_EMAIL: ${{ inputs.email }}
           INPUT_DAYS: ${{ inputs.days }}
