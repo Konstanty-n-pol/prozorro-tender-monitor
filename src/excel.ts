@@ -5,6 +5,7 @@ import { config } from "./config";
 import { AwardRow, initDb, ItemRow, sequelize, TenderRow } from "./db/models";
 import { sendEmail } from "./email/send";
 import { englishAttachment } from "./translate/workbook";
+import { addProductSheets, type GroupTender } from "./report/groups";
 import { createBlockMatcher } from "./filter/blocks";
 import { tenderUrl } from "./prozorro/client";
 import { isNoTender } from "./prozorro/sync";
@@ -451,6 +452,45 @@ wHead.font = { bold: true, color: { argb: "FFFFFFFF" } };
 wHead.fill = HEAD_FILL;
 winners.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 9 } };
 
+// product groups and model candidates: positions of keyword tenders new this week,
+// plus those that got their winner this week (they carry the prices)
+const groupRows = await TenderRow.findAll({
+  where: {
+    watchedBuyer: null,
+    [Op.or]: [{ firstSeenAt: { [Op.gte]: since } }, { changedAt: { [Op.gte]: since } }],
+  },
+});
+const groupIds = groupRows.map((row) => row.id);
+const groupItems = groupIds.length
+  ? await ItemRow.findAll({ where: { tenderId: groupIds }, order: [["id", "ASC"]] })
+  : [];
+const groupAwards = groupIds.length
+  ? await AwardRow.findAll({ where: { tenderId: groupIds, status: "active" } })
+  : [];
+const groupWinner = new Map<string, string>();
+for (const award of groupAwards) if (award.supplierName) groupWinner.set(award.tenderId, award.supplierName);
+const groupTenders: GroupTender[] = groupRows.map((row) => ({
+  id: row.id,
+  title: row.title,
+  procuringEntity: row.procuringEntity,
+  winner: groupWinner.get(row.id) ?? (row.supplierHidden ? "🔒 приховано" : null),
+  items: groupItems
+    .filter((item) => item.tenderId === row.id)
+    .map((item) => ({
+      tenderId: item.tenderId,
+      description: item.description,
+      quantity: money(item.quantity),
+      unit: item.unit,
+      cpvCode: item.cpvCode,
+      unitPrice: money(item.unitPrice ?? null),
+      priceCurrency: item.unitPriceCurrency ?? null,
+    })),
+}));
+const productStats = addProductSheets(book, config, groupTenders);
+console.log(
+  `product groups: ${productStats.groups} from ${productStats.positions} positions, model candidates: ${productStats.models}`,
+);
+
 const buffer = Buffer.from(await book.xlsx.writeBuffer());
 const filename = `prozorro_${now.toISOString().slice(0, 10)}_${days}d.xlsx`;
 console.log(
@@ -469,7 +509,7 @@ if (dryRun) {
   const lines = [
     `<b>Prozorro: podsumowanie ${fmtDay(since)} – ${fmtDay(now)}</b>`,
     `Przetargi: ${records.length} (bloki słów: ${keywordRecs.length}, obserwowani zamawiający: ${watchedRecs.length}).`,
-    `Szczegóły w załączniku: arkusze Podsumowanie, Przetargi, ${watchedGroups.map((e) => buyerName.get(e) ?? e).join(", ") || "—"}, Zwycięzcy.`,
+    `Szczegóły w załączniku: arkusze Podsumowanie, Przetargi, ${watchedGroups.map((e) => buyerName.get(e) ?? e).join(", ") || "—"}, Zwycięzcy, Grupy produktów, Modele (kandydaci).`,
     ...(en.note ? [en.note] : []),
   ];
   await sendEmail(

@@ -147,6 +147,17 @@ Każdy arkusz raportu ma kolumny **Kwota zwycięzcy**, **Cena jedn.** i **Źród
 
 Ceny dotyczą przetargów zapisanych od 18.12.2026. Starszych przetargów z bloków monitor nie ma (patrz Ograniczenia).
 
+## Grupy produktów i modele (podsumowanie tygodniowe)
+
+Poniedziałkowe podsumowanie ma dwa arkusze do analizy tego, co faktycznie kupują. Obejmują pozycje przetargów z bloków, które pojawiły się albo dostały zwycięzcę w danym tygodniu:
+
+| Arkusz | Co zawiera |
+|---|---|
+| Grupy produktów | grupa = blok › kategoria (› klasa mocy dla generatorów i magazynów energii, np. „Generatory › Diesel › 5–10 kW”); liczba pozycji i przetargów, ilość w sztukach, mediana / min / max ceny jedn. (UAH), liczba zwycięzców, najczęstszy zwycięzca i zamawiający, najczęstsze modele, przykładowe opisy |
+| Modele (kandydaci) | marka i model wyciągnięte z opisu pozycji (np. „DEYE SUN-6K”, „Starlink Mini”), z ceną i zwycięzcami; to lista kandydatów do ręcznego wyboru, nie gotowy katalog |
+
+Plan: przez miesiąc obserwujemy grupy, potem wybieramy 10–20 modeli i porównujemy ich ceny w Prozorro z cenami zakupu.
+
 ## Ograniczenia
 
 - GitHub wyłącza harmonogramy po 60 dniach bez aktywności w repo: raz na 2 miesiące zrób dowolny commit.

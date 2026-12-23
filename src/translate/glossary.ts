@@ -31,6 +31,21 @@ export const HEADERS: Record<string, string> = {
   "EDRPOU zwycięzcy": "Winner EDRPOU",
   "Kwota zwycięzcy": "Winning amount",
   "Cena jedn.": "Unit price",
+  "Cena jedn. mediana": "Unit price median",
+  "Cena jedn. min": "Unit price min",
+  "Cena jedn. max": "Unit price max",
+  Grupa: "Group",
+  Zwycięzcy: "Winners",
+  Model: "Model",
+  Przetargów: "Tenders",
+  "Ilość (szt.)": "Quantity (pcs)",
+  "Pozycji z ceną": "Items with price",
+  Zwycięzców: "Winners",
+  "Najczęstszy zwycięzca": "Most frequent winner",
+  "Najczęstszy zamawiający": "Most frequent buyer",
+  "Najczęstsze modele": "Most frequent models",
+  "Przykładowe pozycje": "Example items",
+  "Przykładowa pozycja": "Example item",
   "Źródło ceny": "Price source",
   Kwota: "Amount",
   Data: "Date",
@@ -56,6 +71,8 @@ export const SHEETS: Record<string, string> = {
   Przetargi: "Tenders",
   "Bez przetargu": "Without tender",
   Rozstrzygnięte: "Awarded",
+  "Grupy produktów": "Product groups",
+  "Modele (kandydaci)": "Models (candidates)",
   Zwycięzcy: "Winners",
 };
 
@@ -133,6 +150,11 @@ export const TRANSLATABLE = new Set([
   "Zmiany",
   "Ostatnia zmiana",
   "Zgodne z blokami",
+  "Grupa",
+  "Najczęstszy zwycięzca",
+  "Najczęstszy zamawiający",
+  "Przykładowe pozycje",
+  "Przykładowa pozycja",
 ]);
 
 // headers of money columns that get an EUR column next to them
@@ -142,6 +164,9 @@ export const MONEY_HEADERS = new Set([
   "Kwota",
   "Kwota zwycięzcy",
   "Cena jedn.",
+  "Cena jedn. mediana",
+  "Cena jedn. min",
+  "Cena jedn. max",
 ]);
 
 // for the model: fixed renderings, kept short to save input tokens
