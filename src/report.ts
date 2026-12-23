@@ -60,6 +60,20 @@ if (
   process.exit(0);
 }
 
+// keyword tenders that got a winner after they were stored (see collect.ts);
+// read before the expired ones below get marked, so a winner that came first still shows
+const awardedRows = await TenderRow.findAll({
+  where: {
+    watchedBuyer: null,
+    changedAt: { [Op.ne]: null },
+    [Op.or]: [
+      { notifiedAt: null },
+      { changedAt: { [Op.gt]: sequelize.col("notified_at") } },
+    ],
+  },
+  order: [["changedAt", "ASC"]],
+});
+
 if (!dryRun) {
   // bidding is over, such tenders are of no use in the digest
   // watched buyers are left alone: their awards and changes still matter after the deadline
@@ -98,7 +112,9 @@ const watchedRows = await TenderRow.findAll({
   },
   order: [["firstSeenAt", "ASC"]],
 });
-const rows = [...keywordRows, ...watchedRows];
+const keywordIds = new Set(keywordRows.map((row) => row.id));
+const awardedOnly = awardedRows.filter((row) => !keywordIds.has(row.id));
+const rows = [...keywordRows, ...watchedRows, ...awardedOnly];
 
 const ids = rows.map((row) => row.id);
 
@@ -128,6 +144,8 @@ for (const item of items) {
     quantity: item.quantity,
     unit: item.unit,
     cpvCode: item.cpvCode,
+    unitPrice: item.unitPrice,
+    unitPriceSource: item.unitPriceSource,
   });
   itemsByTender.set(item.tenderId, list);
 }
@@ -145,6 +163,7 @@ for (const award of awards) {
   awardsByTender.set(award.tenderId, list);
 }
 
+const awardedIds = new Set(awardedOnly.map((row) => row.id));
 const tenders: ReportTender[] = rows.map((row) => {
   const rowItems = itemsByTender.get(row.id) ?? [];
 
@@ -190,14 +209,17 @@ const tenders: ReportTender[] = rows.map((row) => {
     categories: match.categories,
     status: row.status,
     supplierHidden: row.supplierHidden,
-    // the note only counts when the tender was already reported once
-    changeNote: row.notifiedAt ? row.changeNote : null,
+    // the note only counts when the tender was already reported once, or when it is the winner news itself
+    changeNote: row.notifiedAt || awardedIds.has(row.id) ? row.changeNote : null,
     blocks: match.blocks,
   };
 });
 
 const watchedIds = new Set(watchedRows.map((row) => row.id));
-const keywordTenders = tenders.filter((tender) => !watchedIds.has(tender.id));
+const keywordTenders = tenders.filter(
+  (tender) => !watchedIds.has(tender.id) && !awardedIds.has(tender.id),
+);
+const awardedTenders = tenders.filter((tender) => awardedIds.has(tender.id));
 const buyerOfRow = new Map(watchedRows.map((row) => [row.id, row.watchedBuyer]));
 const watchedSections: WatchedSection[] = (config.buyers ?? []).map((buyer) => ({
   name: buyer.name,
@@ -213,12 +235,18 @@ for (const edrpou of new Set(buyerOfRow.values())) {
   }
 }
 
-const messages = buildMessages(keywordTenders, config.blocks, watchedSections);
+// awarded keyword tenders go out as their own section, with the winner and the amount
+const sections: WatchedSection[] = [
+  ...watchedSections,
+  ...(awardedTenders.length > 0 ? [{ name: "Визначено переможця", tenders: awardedTenders }] : []),
+];
+const messages = buildMessages(keywordTenders, config.blocks, sections);
 const subjectDate = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Kyiv" });
 
 // the e-mail carries the digest as an Excel file, one row per position
 const sheets: DigestSheet[] = [
   ...watchedSections.map((section) => ({ name: section.name, tenders: section.tenders, watched: true })),
+  { name: "Rozstrzygnięte", tenders: awardedTenders, watched: true, changedLabel: "rozstrzygnięty" },
   {
     name: "Przetargi",
     tenders: keywordTenders.filter((t) => !isNoTender(t.procurementMethodType)),
@@ -243,10 +271,12 @@ function emailBody(): string {
       const changed = section.tenders.filter((t) => t.changeNote).length;
       return `${section.name}: ${section.tenders.length - changed} nowych, ${changed} zmienionych`;
     });
+  const awardedLine =
+    awardedTenders.length > 0 ? [`Rozstrzygnięte (wcześniej zgłoszone przetargi ze zwycięzcą): ${awardedTenders.length}`] : [];
   return [
     `<b>Prozorro ${subjectDate}</b>`,
-    `Nowe przetargi: ${keywordTenders.length}, pozycji w pliku: ${positions(keywordTenders) + positions(watchedSections.flatMap((s) => s.tenders))}.`,
-    [...perBuyer, ...perBlock].join("\n"),
+    `Nowe przetargi: ${keywordTenders.length}, pozycji w pliku: ${positions(keywordTenders) + positions(watchedSections.flatMap((s) => s.tenders)) + positions(awardedTenders)}.`,
+    [...awardedLine, ...perBuyer, ...perBlock].join("\n"),
     `Pełna lista w załączniku ${xlsxName}: każda pozycja w osobnym wierszu, pozycje z trafieniem słowa kluczowego zaznaczone na żółto, numer przetargu to link do Prozorro.`,
   ].join("\n\n");
 }
@@ -280,6 +310,7 @@ if (messages.length === 0) {
     const en = await englishAttachment(xlsx, xlsxName);
     await sendEmail(
       `Prozorro ${subjectDate}: ${keywordTenders.length} nowych przetargów` +
+        (awardedTenders.length > 0 ? `, ${awardedTenders.length} rozstrzygniętych` : "") +
         (watchedRows.length > 0 ? `, ${watchedRows.length} DPA / kupujący` : ""),
       emailBody() + (en.note ? `\n\n${en.note}` : ""),
       {

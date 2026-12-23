@@ -32,8 +32,10 @@ interface Col {
 export interface DigestSheet {
   name: string;
   tenders: ReportTender[];
-  // watched buyers get status, change and winner columns
+  // watched buyers and awarded keyword tenders get change and block columns
   watched?: boolean;
+  // label in the first column of a changes sheet when the row carries a note
+  changedLabel?: string;
 }
 
 const winner = (tender: ReportTender) => {
@@ -42,12 +44,17 @@ const winner = (tender: ReportTender) => {
   return main?.supplierName ?? "";
 };
 
+const winningAmount = (tender: ReportTender) => {
+  const main = tender.awards.find((award) => award.status === "active" && award.amount !== null);
+  return main?.amount ? Number(main.amount) : null;
+};
+
 export async function digestWorkbook(sheets: DigestSheet[]): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
   book.creator = "Prozorro monitor";
   book.created = new Date();
 
-  for (const { name, tenders, watched } of sheets) {
+  for (const { name, tenders, watched, changedLabel } of sheets) {
     if (tenders.length === 0) continue;
     const cols: Col[] = [
       ...(watched
@@ -76,6 +83,9 @@ export async function digestWorkbook(sheets: DigestSheet[]): Promise<Buffer> {
       { header: "Trafienie w pozycji", width: 10 },
       { header: "Słowa kluczowe", width: 30 },
       { header: "Zwycięzca", width: 30 },
+      { header: "Kwota zwycięzcy", width: 16, format: MONEY },
+      { header: "Cena jedn.", width: 14, format: MONEY },
+      { header: "Źródło ceny", width: 11 },
     ];
 
     const sheet = book.addWorksheet(name.replace(/[[\]:*?/\\]/g, " ").slice(0, 31), {
@@ -90,7 +100,7 @@ export async function digestWorkbook(sheets: DigestSheet[]): Promise<Buffer> {
       positions.forEach((item, index) => {
         const lead = watched
           ? [
-              tender.changeNote ? "zmieniony" : "nowy",
+              tender.changeNote ? (changedLabel ?? "zmieniony") : "nowy",
               tender.changeNote ?? "",
               (tender.blocks ?? []).join(", "),
             ]
@@ -116,6 +126,9 @@ export async function digestWorkbook(sheets: DigestSheet[]): Promise<Buffer> {
           item && hits.has(index) ? "tak" : "",
           tender.matchedWords.join(", "),
           winner(tender),
+          winningAmount(tender),
+          item?.unitPrice ? Number(item.unitPrice) : null,
+          item?.unitPriceSource ?? "",
         ]);
         cols.forEach((col, i) => {
           if (col.format) line.getCell(i + 1).numFmt = col.format;

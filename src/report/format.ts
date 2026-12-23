@@ -7,6 +7,9 @@ export interface ReportItem {
   quantity: string | null;
   unit: string | null;
   cpvCode: string;
+  // per unit, from the contract or computed for a single position (see db/store.ts)
+  unitPrice?: string | null;
+  unitPriceSource?: string | null;
 }
 
 export interface ReportAward {

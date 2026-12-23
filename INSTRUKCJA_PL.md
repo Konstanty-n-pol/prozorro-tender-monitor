@@ -136,10 +136,21 @@ Jeśli przyjdzie „⚠️ Збір тендерів не відпрацьову
 2. Najczęstsze przyczyny: Neon uśpiony / limit, chwilowa awaria API Prozorro (samo przejdzie), wyłączone harmonogramy.
 3. Uruchom `collect` ręcznie. Nic nie ginie: monitor pamięta pozycję w feedzie.
 
+## Zwycięzcy i ceny (przetargi z bloków)
+
+Trafiony przetarg zostaje w bazie także po terminie ofert. Kiedy w feedzie zmieni status (aukcja, kwalifikacja, wybór zwycięzcy), zbieranie pobiera go ponownie i zapisuje zwycięzcę, kwotę umowy i ceny pozycji. Do raportu trafia tylko wybór zwycięzcy: sekcja „Визначено переможця” w Telegramie i arkusz **Rozstrzygnięte** w Excelu. Kroki pośrednie zapisują się po cichu.
+
+Każdy arkusz raportu ma kolumny **Kwota zwycięzcy**, **Cena jedn.** i **Źródło ceny**:
+- `umowa`: cena za jednostkę z podpisanej umowy (przetargi konkurencyjne zwykle ją podają),
+- `wyliczona`: kwota zwycięzcy ÷ ilość, tylko gdy przetarg ma jedną pozycję (typowe dla zakupów bez przetargu),
+- puste: brak umowy albo kilka pozycji bez cen w umowie.
+
+Ceny dotyczą przetargów zapisanych od 18.12.2026. Starszych przetargów z bloków monitor nie ma (patrz Ograniczenia).
+
 ## Ograniczenia
 
 - GitHub wyłącza harmonogramy po 60 dniach bez aktywności w repo: raz na 2 miesiące zrób dowolny commit.
-- Monitor bierze przetargi otwarte (active.tendering/enquiries) oraz zakupy bez przetargu (z nazwą zwycięzcy).
+- Monitor bierze nowe przetargi otwarte (active.tendering/enquiries) oraz zakupy bez przetargu (z nazwą zwycięzcy). Raz zapisane przetargi śledzi dalej aż do zwycięzcy. Historii sprzed uruchomienia nie dociąga: oficjalny feed nie podaje tytułów ani CPV, więc dla 6–12 miesięcy trzeba by osobno pobrać miliony przetargów.
 - Feed jest pobierany razem z danymi zamawiającego, więc każda strona jest większa (ok. 2 MB na 1000 rekordów). Przy kilku tysiącach zmian na przebieg to wciąż kilka minut.
 - Obserwowani zamawiający są śledzeni od momentu włączenia. Starsze przetargi dociąga ręcznie workflow backfill (patrz wyżej).
 - Tylko Prozorro. SmartTender to platforma w systemie Prozorro, więc jego przetargi są już w feedzie. TED/UNGM wymagają osobnego źródła.

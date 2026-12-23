@@ -30,6 +30,8 @@ export const HEADERS: Record<string, string> = {
   Zwycięzca: "Winner",
   "EDRPOU zwycięzcy": "Winner EDRPOU",
   "Kwota zwycięzcy": "Winning amount",
+  "Cena jedn.": "Unit price",
+  "Źródło ceny": "Price source",
   Kwota: "Amount",
   Data: "Date",
   "Pierwszy raz widziany": "First seen",
@@ -53,6 +55,7 @@ export const SHEETS: Record<string, string> = {
   Podsumowanie: "Summary",
   Przetargi: "Tenders",
   "Bez przetargu": "Without tender",
+  Rozstrzygnięte: "Awarded",
   Zwycięzcy: "Winners",
 };
 
@@ -73,6 +76,9 @@ export const VALUES: Record<string, string> = {
   nowy: "new",
   zmieniony: "changed",
   ukryty: "hidden",
+  rozstrzygnięty: "awarded",
+  umowa: "contract",
+  wyliczona: "computed (amount ÷ quantity)",
   "🔒 приховано": "🔒 hidden",
   Інше: "Other",
   "brak danych": "no data",
@@ -135,6 +141,7 @@ export const MONEY_HEADERS = new Set([
   "Budżet przetargu",
   "Kwota",
   "Kwota zwycięzcy",
+  "Cena jedn.",
 ]);
 
 // for the model: fixed renderings, kept short to save input tokens
