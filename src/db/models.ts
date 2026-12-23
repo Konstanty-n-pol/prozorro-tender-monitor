@@ -154,6 +154,11 @@ export class ItemRow extends Model<
   declare quantity: string | null;
   declare unit: string | null;
   declare cpvCode: string;
+  // price per unit from the signed contract ("umowa"),
+  // or the award amount divided by the quantity of the only position ("wyliczona")
+  declare unitPrice: CreationOptional<string | null>;
+  declare unitPriceCurrency: CreationOptional<string | null>;
+  declare unitPriceSource: CreationOptional<string | null>;
 }
 
 ItemRow.init(
@@ -164,6 +169,9 @@ ItemRow.init(
     quantity: { type: DataTypes.DECIMAL(18, 3), allowNull: true },
     unit: { type: DataTypes.STRING, allowNull: true },
     cpvCode: { type: DataTypes.STRING, allowNull: false },
+    unitPrice: { type: DataTypes.DECIMAL(18, 2), allowNull: true },
+    unitPriceCurrency: { type: DataTypes.STRING(3), allowNull: true },
+    unitPriceSource: { type: DataTypes.STRING(16), allowNull: true },
   },
   { sequelize, tableName: "tender_items", timestamps: false },
 );
@@ -297,6 +305,10 @@ const MIGRATIONS = [
      currency VARCHAR(3) NOT NULL,
      uah_per_unit NUMERIC(14, 6) NOT NULL,
      PRIMARY KEY (rate_date, currency))`,
+  // 2026-12: winners of keyword tenders, unit prices per position
+  `ALTER TABLE tender_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(18, 2)`,
+  `ALTER TABLE tender_items ADD COLUMN IF NOT EXISTS unit_price_currency VARCHAR(3)`,
+  `ALTER TABLE tender_items ADD COLUMN IF NOT EXISTS unit_price_source VARCHAR(16)`,
 ];
 
 /** Creates the tables if they don't exist yet and adds columns introduced later. */

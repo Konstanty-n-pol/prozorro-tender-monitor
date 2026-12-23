@@ -102,29 +102,85 @@ const awardRows = (tender: Tender) =>
     })),
   );
 
-const itemRows = (tender: Tender) =>
-  (tender.items ?? []).map((item) => ({
+// contracts that stand for the winner: a signed one, one being signed, or one ended early
+const LIVE_CONTRACT = new Set(["active", "pending", "terminated"]);
+
+/** Amount the winner gets: the live contract, otherwise the active award. */
+function winnerAmount(tender: Tender): { amount: number; currency: string | null } | null {
+  for (const contract of tender.contracts ?? []) {
+    if (LIVE_CONTRACT.has(contract.status) && typeof contract.value?.amount === "number") {
+      return { amount: contract.value.amount, currency: contract.value.currency ?? null };
+    }
+  }
+  for (const award of tender.awards ?? []) {
+    if (award.status === "active" && typeof award.value?.amount === "number") {
+      return { amount: award.value.amount, currency: award.value.currency ?? null };
+    }
+  }
+  return null;
+}
+
+/**
+ * Price per unit for each position. The contract's own price wins ("umowa");
+ * a tender with a single position falls back to amount / quantity ("wyliczona").
+ */
+function unitPrices(tender: Tender) {
+  const fromContract = new Map<string, { price: number; currency: string | null }>();
+  for (const contract of tender.contracts ?? []) {
+    if (!LIVE_CONTRACT.has(contract.status)) continue;
+    for (const item of contract.items ?? []) {
+      const price = item.unit?.value?.amount;
+      if (item.id && typeof price === "number" && price > 0) {
+        fromContract.set(item.id, { price, currency: item.unit?.value?.currency ?? contract.value?.currency ?? null });
+      }
+    }
+  }
+  const items = tender.items ?? [];
+  const total = winnerAmount(tender);
+  return items.map((item) => {
+    const signed = item.id ? fromContract.get(item.id) : undefined;
+    if (signed) return { unitPrice: signed.price.toFixed(2), unitPriceCurrency: signed.currency, unitPriceSource: "umowa" };
+    if (items.length === 1 && total && typeof item.quantity === "number" && item.quantity > 0) {
+      return {
+        unitPrice: (total.amount / item.quantity).toFixed(2),
+        unitPriceCurrency: total.currency,
+        unitPriceSource: "wyliczona",
+      };
+    }
+    return { unitPrice: null, unitPriceCurrency: null, unitPriceSource: null };
+  });
+}
+
+const itemRows = (tender: Tender) => {
+  const prices = unitPrices(tender);
+  return (tender.items ?? []).map((item, index) => ({
     tenderId: tender.id,
     description: item.description.trim(),
     quantity: typeof item.quantity === "number" ? String(item.quantity) : null,
     unit: item.unit?.name ?? null,
     cpvCode: item.classification.id,
+    ...prices[index],
   }));
+};
 
 export interface WatchedState {
   dateModified: Date;
 }
 
-/** Stored watched tenders among these ids, to decide which ones changed in the feed. */
+/** Stored tenders among these ids, to decide which ones changed in the feed. */
 export async function findStoredTenders(
   ids: string[],
 ): Promise<Map<string, WatchedState>> {
-  if (ids.length === 0) return new Map();
-  const rows = await TenderRow.findAll({
-    where: { id: ids },
-    attributes: ["id", "dateModified"],
-  });
-  return new Map(rows.map((row) => [row.id, { dateModified: row.dateModified }]));
+  const found = new Map<string, WatchedState>();
+  // one feed run can bring thousands of ids, so ask in slices
+  for (let i = 0; i < ids.length; i += 1000) {
+    const rows = await TenderRow.findAll({
+      where: { id: ids.slice(i, i + 1000) },
+      attributes: ["id", "dateModified"],
+    });
+    for (const row of rows) found.set(row.id, { dateModified: row.dateModified });
+  }
+  return found;
 }
 
 const money = (amount: string | null) =>
@@ -133,11 +189,12 @@ const day = (date: Date | null) =>
   date ? date.toISOString().slice(0, 10) : "—";
 
 /**
- * Refreshes stored watched tenders after they changed in the feed.
- * Only status, budget, deadline and the winner count as a change worth a report line;
- * every other edit (a new bid, a document) just updates the row quietly.
+ * Refreshes stored tenders after they changed in the feed.
+ * Watched buyers (DPA): status, budget, deadline and the winner count as a change worth a report line.
+ * Keyword tenders: only a winner does, the steps in between (auction, qualification) stay quiet.
+ * Every other edit (a new bid, a document) just updates the row quietly.
  */
-export async function updateWatchedTenders(
+export async function updateStoredTenders(
   entries: TenderEntry[],
 ): Promise<number> {
   let changed = 0;
@@ -152,29 +209,33 @@ export async function updateWatchedTenders(
       });
       const values = tenderValues(tender);
       const notes: string[] = [];
-      if (row.status !== values.status) {
+      const watched = Boolean(entry.watchedBuyer ?? row.watchedBuyer);
+      if (watched && row.status !== values.status) {
         notes.push(`статус: ${row.status} → ${values.status}`);
       }
-      if ((row.budgetAmount === null ? null : Number(row.budgetAmount)) !==
+      if (watched && (row.budgetAmount === null ? null : Number(row.budgetAmount)) !==
         (values.budgetAmount === null ? null : Number(values.budgetAmount))) {
         notes.push(`бюджет: ${money(row.budgetAmount)} → ${money(values.budgetAmount)}`);
       }
-      if (day(row.tenderPeriodEnd) !== day(values.tenderPeriodEnd)) {
+      if (watched && day(row.tenderPeriodEnd) !== day(values.tenderPeriodEnd)) {
         notes.push(`подача до: ${day(row.tenderPeriodEnd)} → ${day(values.tenderPeriodEnd)}`);
       }
       const oldWinner = before.map((award) => award.supplierName).find((n) => n) ?? null;
       const newWinner = winnerName(tender);
+      const won = winnerAmount(tender);
+      const sum = won ? ` (сума: ${money(String(won.amount))} ${won.currency ?? ""})`.replace(" )", ")") : "";
       if (oldWinner !== newWinner && newWinner) {
-        notes.push(`переможець: ${newWinner}`);
+        notes.push(`переможець: ${newWinner}${sum}`);
       } else if (values.supplierHidden && row.supplierHidden !== true) {
-        notes.push("переможця визначено, постачальник прихований");
+        notes.push(`переможця визначено, постачальник прихований${sum}`);
       }
 
       await row.update(
         {
           ...values,
-          matchedWords: entry.words,
-          matchedCpv: entry.cpv,
+          // a keyword tender stays in the base once stored, so after a config change keep its old hits
+          matchedWords: watched || entry.words.length + entry.cpv.length > 0 ? entry.words : row.matchedWords,
+          matchedCpv: watched || entry.words.length + entry.cpv.length > 0 ? entry.cpv : row.matchedCpv,
           watchedBuyer: entry.watchedBuyer ?? row.watchedBuyer,
           ...(notes.length > 0
             ? { changedAt: new Date(), changeNote: notes.join("; ") }

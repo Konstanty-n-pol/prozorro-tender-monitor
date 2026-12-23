@@ -15,6 +15,7 @@ export interface FeedPage {
 }
 
 export interface TenderItem {
+  id?: string;
   description: string;
   quantity?: number;
   unit?: { name: string };
@@ -31,6 +32,13 @@ export interface TenderAward {
 export interface TenderContract {
   status: string;
   suppliers?: { name?: string; identifier?: { id?: string } }[];
+  value?: { amount?: number; currency?: string };
+  // signed prices per position; competitive procedures usually publish them, direct purchases often not
+  items?: {
+    id?: string;
+    quantity?: number;
+    unit?: { name?: string; value?: { amount?: number; currency?: string } };
+  }[];
 }
 
 export interface Tender {

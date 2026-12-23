@@ -4,7 +4,7 @@ import {
   COLLECT_OK_KEY,
   findSeenIds,
   findStoredTenders,
-  updateWatchedTenders,
+  updateStoredTenders,
   getOffset,
   purgeOldSeen,
   saveOffset,
@@ -49,12 +49,20 @@ const watchedChanged = watchedItems.filter((item) => {
 });
 const watchedNew = watchedItems.filter((item) => !stored.has(item.id));
 
+// keyword tenders stored while open: when one moves on (auction, qualification, award)
+// it is loaded again, so its winner, contract amount and prices reach the base
+const closedStored = await findStoredTenders(feed.closed.map((item) => item.id));
+const keywordChanged = feed.closed.filter((item) => {
+  const row = closedStored.get(item.id);
+  return row !== undefined && new Date(item.dateModified) > row.dateModified;
+});
+
 // everything else: details are loaded only for tenders we haven't seen yet
 const others = feed.items.filter((item) => !watchedBuyer(item));
 const seen = await findSeenIds(others.map((item) => item.id));
 const fresh = [...watchedNew, ...others.filter((item) => !seen.has(item.id))];
 console.log(
-  `active: ${feed.items.length}, new: ${fresh.length}, watched buyers: ${watchedItems.length} (new ${watchedNew.length}, changed ${watchedChanged.length})`,
+  `active: ${feed.items.length}, new: ${fresh.length}, watched buyers: ${watchedItems.length} (new ${watchedNew.length}, changed ${watchedChanged.length}), stored keyword tenders moved on: ${keywordChanged.length}`,
 );
 
 const byType = new Map<string, number>();
@@ -115,10 +123,11 @@ for (let i = 0; i < fresh.length; i += CHUNK_SIZE) {
   );
 }
 
-// watched tenders that changed since they were stored: reload and compare
-let watchedUpdated = 0;
-for (let i = 0; i < watchedChanged.length; i += CHUNK_SIZE) {
-  const chunk = watchedChanged.slice(i, i + CHUNK_SIZE);
+// stored tenders that changed since: reload and compare (watched buyers and keyword tenders)
+const toUpdate = [...watchedChanged, ...keywordChanged];
+let updated = 0;
+for (let i = 0; i < toUpdate.length; i += CHUNK_SIZE) {
+  const chunk = toUpdate.slice(i, i + CHUNK_SIZE);
   const loaded = await mapInBatches(
     chunk,
     5,
@@ -132,7 +141,7 @@ for (let i = 0; i < watchedChanged.length; i += CHUNK_SIZE) {
     },
     300,
   );
-  watchedUpdated += await updateWatchedTenders(
+  updated += await updateStoredTenders(
     loaded
       .filter((t): t is Tender => t !== null)
       .map((tender) => {
@@ -146,7 +155,10 @@ for (let i = 0; i < watchedChanged.length; i += CHUNK_SIZE) {
           words,
           cpv,
           matched: true,
-          watchedBuyer: tender.procuringEntity.identifier?.id ?? null,
+          // only a watched buyer's EDRPOU goes here, a keyword tender keeps null
+          watchedBuyer: watched.has(tender.procuringEntity.identifier?.id ?? "")
+            ? tender.procuringEntity.identifier!.id!
+            : null,
         };
       }),
   );
@@ -154,7 +166,7 @@ for (let i = 0; i < watchedChanged.length; i += CHUNK_SIZE) {
 
 const purged = await purgeOldSeen();
 console.log(
-  `stored in full: ${storedCount}, watched with a change worth reporting: ${watchedUpdated}, old seen marks purged: ${purged}`,
+  `stored in full: ${storedCount}, updated with a change worth reporting: ${updated} (of ${toUpdate.length} reloaded), old seen marks purged: ${purged}`,
 );
 
 // move the offset only if everything loaded, otherwise the failed ones would be lost

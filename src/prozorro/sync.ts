@@ -23,6 +23,9 @@ export const buyerOf = (item: FeedItem) =>
 
 export interface SyncResult {
   items: FeedItem[];
+  // the rest of the feed (closed competitive tenders, cancelled direct purchases...):
+  // not worth loading as new, but a stored tender among them may have got its winner
+  closed: FeedItem[];
   nextOffset: string;
   pages: number;
 }
@@ -57,12 +60,16 @@ export async function fetchActiveSince(
     await sleep(PAUSE_MS);
   }
 
-  const items = [...latest.values()].filter((item) => {
+  const items: FeedItem[] = [];
+  const closed: FeedItem[] = [];
+  for (const item of latest.values()) {
     const buyer = buyerOf(item);
-    if (buyer && watched.has(buyer)) return true;
-    return isNoTender(item.procurementMethodType)
-      ? NO_TENDER_STATUSES.has(item.status)
-      : OPEN_STATUSES.has(item.status);
-  });
-  return { items, nextOffset: offset, pages };
+    const keep =
+      (buyer !== null && watched.has(buyer)) ||
+      (isNoTender(item.procurementMethodType)
+        ? NO_TENDER_STATUSES.has(item.status)
+        : OPEN_STATUSES.has(item.status));
+    (keep ? items : closed).push(item);
+  }
+  return { items, closed, nextOffset: offset, pages };
 }

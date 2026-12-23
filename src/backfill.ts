@@ -3,7 +3,7 @@ import { initDb, sequelize } from "./db/models";
 import {
   findStoredTenders,
   saveTenders,
-  updateWatchedTenders,
+  updateStoredTenders,
   type TenderEntry,
 } from "./db/store";
 import { createBlockMatcher } from "./filter/blocks";
@@ -113,7 +113,7 @@ for (let i = 0; i < fresh.length; i += 200) {
 }
 for (let i = 0; i < changed.length; i += 200) {
   const loaded = await load(changed.slice(i, i + 200));
-  updated += await updateWatchedTenders(loaded.filter((t): t is Tender => t !== null).map(toEntry));
+  updated += await updateStoredTenders(loaded.filter((t): t is Tender => t !== null).map(toEntry));
 }
 
 console.log(`backfill: stored ${saved} new, ${updated} changed worth reporting, failed ${failures.length}`);
